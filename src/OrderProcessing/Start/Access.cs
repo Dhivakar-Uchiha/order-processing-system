@@ -89,7 +89,7 @@ public sealed class AccessRefusedHandler(TimeProvider clock) : IAuthorizationMid
     /// <summary>The order or the product that the caller named, if the address holds the ID of one. Like the routes, it ignores capital letters.</summary>
     private static Guid? IdOf(HttpContext context, string addressStart) =>
         context.Request.Path.StartsWithSegments(addressStart.TrimEnd('/'), StringComparison.OrdinalIgnoreCase)
-        && Guid.TryParseExact(context.Request.RouteValues["id"] as string, "D", out var id)
+        && RequestReader.TryReadId(context.Request.RouteValues["id"] as string, out var id)
             ? id
             : null;
 }

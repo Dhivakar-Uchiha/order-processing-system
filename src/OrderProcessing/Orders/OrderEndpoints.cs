@@ -26,14 +26,25 @@ public static class OrderEndpoints
             }
 
             var result = await createOrder.RunAsync(request.SignedInAccountId, lines, requestKey, ct);
-            return result.Refusal is not null
-                ? Answers.Refused(result.Refusal)
-                : Answers.Json(result.Value.Order, result.Value.IsNew ? StatusCodes.Status201Created : StatusCodes.Status200OK);
+            if (result.Refusal is not null)
+            {
+                return Answers.Refused(result.Refusal);
+            }
+
+            var (order, isNew) = result.Value;
+            if (!isNew)
+            {
+                return Answers.Json(order);
+            }
+
+            http.HttpContext.Response.Headers.Location = $"/api/orders/{order.Id}";
+            return Answers.Json(order, StatusCodes.Status201Created);
         }).RequireAuthorization(Permissions.OrdersPlace).Describe(
             new FunctionDescription("Place an order. 200 instead of 201: this request key was used before, and the answer is its first order", typeof(OrderView))
             {
                 Body = typeof(NewOrder.Body),
                 Statuses = [StatusCodes.Status201Created, StatusCodes.Status200OK],
+                HasLocation = true,
                 Parameters = [NewOrder.RequestKeyHeader],
                 Refusals =
                 [

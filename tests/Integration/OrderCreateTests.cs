@@ -17,6 +17,9 @@ public sealed class OrderCreateTests
 
         Assert.Equal("PENDING", order.Json.GetProperty("status").GetString());
         Assert.NotEqual(Guid.Empty, order.Id);
+        var address = order.Response.Headers.Location?.OriginalString;
+        Assert.Equal($"/api/orders/{order.Id}", address);
+        Assert.Equal(order.Text, (await customer.GetAsync(address!)).IsOk().Text);
         Assert.Equal(30.60m, order.Json.GetProperty("total").GetDecimal());
         Assert.Equal([21.00m, 9.60m], order.Json.GetProperty("lines").EnumerateArray().Select(line => line.GetProperty("lineTotal").GetDecimal()));
 

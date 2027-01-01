@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Connections;
 using Microsoft.IdentityModel.JsonWebTokens;
 using OrderProcessing.Accounts;
 using OrderProcessing.Audit;
@@ -36,13 +37,19 @@ public static class RequestPipeline
             SetCommonHeaders(context, request);
 
             Exception? failure = null;
+            var callerIsGone = false;
             try
             {
                 await next(context);
             }
-            catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+            catch (Exception caught) when (IsCallerGone(context, caught))
             {
-                context.Response.StatusCode = CallerIsGone;
+                callerIsGone = true;
+                // The status of an answer that has started cannot change any more. The entry in the log still shows what happened.
+                if (!context.Response.HasStarted)
+                {
+                    context.Response.StatusCode = CallerIsGone;
+                }
             }
             catch (Exception caught)
             {
@@ -55,13 +62,21 @@ public static class RequestPipeline
             var method = KnownMethod(context.Request.Method);
             if (failure is null)
             {
-                logger.RequestFinished(method, route, context.Response.StatusCode, duration, request.AccountId);
+                logger.RequestFinished(method, route, callerIsGone ? CallerIsGone : context.Response.StatusCode, duration, request.AccountId);
             }
             else
             {
                 logger.RequestFailed(failure, method, route, context.Response.StatusCode, duration, request.AccountId);
             }
         }
+
+        /// <summary>
+        /// A reset connection is known by its type, which only the web server uses, because the request may be marked as aborted
+        /// a moment later. Every other failure of reading or writing, for example of the database, stays a failure.
+        /// </summary>
+        private static bool IsCallerGone(HttpContext context, Exception failure) =>
+            failure is ConnectionResetException
+            || (failure is OperationCanceledException && context.RequestAborted.IsCancellationRequested);
 
         private static async Task AnswerFailureAsync(HttpContext context, RequestInfo request, Exception failure)
         {

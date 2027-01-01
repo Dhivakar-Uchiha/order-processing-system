@@ -1,4 +1,5 @@
 using System.Net.Sockets;
+using System.Text;
 using Npgsql;
 using OrderProcessing.Platform.Database;
 
@@ -19,7 +20,19 @@ public static class StartFailures
             return $"the database cannot be reached ({Cause(failure)}). Check ConnectionStrings__Database and whether PostgreSQL runs.";
         }
 
-        return $"the preparation of the database failed ({Cause(failure)}).";
+        return $"the preparation of the database failed ({Cause(failure)}).{Places(failure)}";
+    }
+
+    /// <summary>Where it happened, without the messages, because those can repeat a secret or a stored value (SEC-017).</summary>
+    private static string Places(Exception failure)
+    {
+        var text = new StringBuilder();
+        for (var part = failure; part is not null; part = part.InnerException)
+        {
+            text.AppendLine().Append(part.GetType().FullName).AppendLine().Append(part.StackTrace);
+        }
+
+        return text.ToString();
     }
 
     private static string Cause(Exception failure)

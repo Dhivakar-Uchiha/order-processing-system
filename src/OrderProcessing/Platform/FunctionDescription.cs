@@ -11,6 +11,9 @@ public sealed record FunctionDescription(string Summary, Type Answer)
     /// <summary>The status of a success, and a second one if there are two.</summary>
     public IReadOnlyList<int> Statuses { get; init; } = [StatusCodes.Status200OK];
 
+    /// <summary>A 201 has the header Location with the address of the new entry.</summary>
+    public bool HasLocation { get; init; }
+
     /// <summary>Names of the query and the header that the function reads.</summary>
     public IReadOnlyList<string> Parameters { get; init; } = [];
 

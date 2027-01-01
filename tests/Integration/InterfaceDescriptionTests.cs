@@ -59,6 +59,7 @@ public sealed class InterfaceDescriptionTests
         {
             var (who, codes) = Functions[name];
             Assert.Equal(codes.Order(StringComparer.Ordinal), CodesOf(function).Order(StringComparer.Ordinal));
+            Assert.Equal(name == "POST /api/orders" ? ["201"] : [], StatusesWithLocation(function));
             Assert.Equal(who != "everybody", function.TryGetProperty("security", out var security));
             if (who == "everybody")
             {
@@ -99,6 +100,12 @@ public sealed class InterfaceDescriptionTests
         Assert.Equal((1, 100), Range(Field(document, "NewProduct", "name"), "minLength", "maxLength"));
         Assert.Equal((3, 50), Range(Field(document, "Credentials", "userName"), "minLength", "maxLength"));
         Assert.Equal((12, 128), Range(Field(document, "Credentials", "password"), "minLength", "maxLength"));
+        // The sign-in has no such rule: it answers 401 and not 400 (see the test below).
+        foreach (var field in new[] { "userName", "password" })
+        {
+            Assert.All(new[] { "minLength", "maxLength", "pattern" }, name => Assert.False(Field(document, "SignIn", field).TryGetProperty(name, out _)));
+        }
+
         Assert.Equal(["SHIPPED", "DELIVERED"], Names(Field(document, "Status", "status")));
         Assert.Equal(["PENDING", "PROCESSING", "SHIPPED", "DELIVERED", "CANCELLED"], Names(Field(document, "Order", "status")));
 
@@ -170,6 +177,20 @@ public sealed class InterfaceDescriptionTests
         await CheckAsync("PUT /api/orders/{id}/status", admin, $"/api/orders/{processing}/status", new { status = "SHIPPED" }, 200);
         await CheckAsync("PUT /api/orders/{id}/status", admin, $"/api/orders/{processing}/status", new { status = "PENDING" }, 400, "invalid_input");
         Assert.Equal(Functions.Keys.Order(StringComparer.Ordinal), seen.Order(StringComparer.Ordinal));
+    }
+
+    /// <summary>The reason why the description names limits only for the sign-up.</summary>
+    [Theory(Timeout = Limit.Normal)]
+    [InlineData("x", "invented-pass-1")]
+    [InlineData("sample.user", "short")]
+    public async Task A_sign_in_outside_the_rules_of_the_sign_up_is_a_failed_one(string userName, string password)
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        await using var app = await TestApp.StartAsync(database, options => options.Settings["SignInFailuresPerUserName"] = "2");
+        (await app.Visitor.SignUpAsync(userName, password)).IsRefused(400, "invalid_input");
+        (await app.Visitor.TrySignInAsync(userName, password)).IsRefused(401, "sign_in_failed");
+        (await app.Visitor.TrySignInAsync(userName, password)).IsRefused(401, "sign_in_failed");
+        (await app.Visitor.TrySignInAsync(userName, password)).IsRefused(429, "too_many_requests");
     }
 
     [Fact(Timeout = Limit.Normal)]
@@ -250,6 +271,9 @@ public sealed class InterfaceDescriptionTests
                 ? examples.EnumerateObject().Select(example => $"{answer.Name} {example.Name}")
                 : [answer.Name]),
     ];
+
+    private static IEnumerable<string> StatusesWithLocation(JsonElement function) => function.GetProperty("responses").EnumerateObject()
+        .Where(answer => answer.Value.GetProperty("headers").TryGetProperty("Location", out _)).Select(answer => answer.Name);
 
     private static Dictionary<string, JsonElement> Parameters(JsonElement function) =>
         function.GetProperty("parameters").EnumerateArray().ToDictionary(parameter => parameter.GetProperty("name").GetString()!);

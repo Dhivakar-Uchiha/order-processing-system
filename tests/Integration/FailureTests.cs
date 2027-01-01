@@ -1,4 +1,8 @@
 using System.Collections.Concurrent;
+using System.Net.Sockets;
+using System.Text;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using OrderProcessing.Tests.Integration.Support;
 
 namespace OrderProcessing.Tests.Integration;
@@ -65,6 +69,97 @@ public sealed class FailureTests
         (await customer.GetAsync("/api/products")).IsRefused(429, "too_many_requests");
     }
 
+    /// <summary>Found by an audit: a connection that breaks during an upload stood in the system log as a failure of the application.</summary>
+    [Theory(Timeout = Limit.Normal)]
+    [InlineData("/api/orders")]
+    [InlineData("/api/sessions")]
+    public async Task A_caller_who_breaks_off_while_sending_is_no_failure(string path)
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        await using var app = await TestApp.StartAsync(database);
+        var (customer, _) = await app.CustomerAsync();
+        await TestApp.UntilAsync(() => app.Log("request_finished").Count > 0, "the sign-in is in the system log");
+
+        async Task<int> StatusAfterAsync(bool reset)
+        {
+            var before = app.Log("request_finished", "request_failed").Count;
+            using var caller = new TcpClient();
+            await caller.ConnectAsync(app.Address.Host, app.Address.Port);
+            await caller.GetStream().WriteAsync(Encoding.ASCII.GetBytes(
+                $"POST {path} HTTP/1.1\r\nHost: {app.Address.Authority}\r\nAuthorization: Bearer {customer.Token}\r\n"
+                + "Content-Type: application/json\r\nContent-Length: 1000\r\n\r\n{"));
+            await Task.Delay(300);
+            // With a linger time of 0 the connection is reset and not closed. TcpClient itself would end it in the normal way first.
+            caller.LingerState = new LingerOption(reset, 0);
+            caller.Client.Close();
+
+            await TestApp.UntilAsync(() => app.Log("request_finished", "request_failed").Count > before, "the request is in the system log");
+            return app.Log("request_finished", "request_failed")[^1].GetProperty("status").GetInt32();
+        }
+
+        Assert.Equal(499, await StatusAfterAsync(reset: true));
+        // A normal close only ends the body too early, so it is an input that is not complete. Nobody reads the answer.
+        Assert.Contains(await StatusAfterAsync(reset: false), new[] { 400, 499 });
+        Assert.Empty(app.Log("request_failed"));
+
+        // The same kind of failure from any other place stays a failure.
+        app.Faults.BeforeCommand = command => command.CommandText.Contains("FROM products", StringComparison.Ordinal)
+            ? throw new IOException("invented by a test")
+            : Task.CompletedTask;
+        (await customer.GetAsync("/api/products")).IsRefused(500, "unexpected_failure");
+        await TestApp.UntilAsync(() => app.Log("request_failed").Count > 0, "the failure is in the system log");
+    }
+
+    /// <summary>Found by a review: after the start of the answer its status cannot change any more, and the attempt was a failure of its own.</summary>
+    [Theory(Timeout = Limit.Normal)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_caller_who_leaves_before_or_during_the_answer_has_one_entry(bool answerHasStarted)
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        await using var app = await TestApp.StartAsync(database, options => options.Services = services => services.AddHttpContextAccessor());
+        var (customer, _) = await app.CustomerAsync();
+        var contexts = app.Services.GetRequiredService<IHttpContextAccessor>();
+        var reached = new TaskCompletionSource<HttpResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+        app.Faults.BeforeCommand = async command =>
+        {
+            if (command.CommandText.Contains("FROM products", StringComparison.Ordinal))
+            {
+                var context = contexts.HttpContext!;
+                if (answerHasStarted)
+                {
+                    await context.Response.Body.FlushAsync();
+                }
+
+                reached.SetResult(context.Response);
+                await Task.Delay(Timeout.Infinite, context.RequestAborted);
+            }
+        };
+
+        using (var caller = new TcpClient())
+        {
+            await caller.ConnectAsync(app.Address.Host, app.Address.Port);
+            await caller.GetStream().WriteAsync(Encoding.ASCII.GetBytes(
+                $"GET /api/products HTTP/1.1\r\nHost: {app.Address.Authority}\r\nAuthorization: Bearer {customer.Token}\r\n\r\n"));
+            Assert.Equal(answerHasStarted, (await reached.Task).HasStarted);
+            if (answerHasStarted)
+            {
+                using var reader = new StreamReader(caller.GetStream(), leaveOpen: true);
+                Assert.Equal("HTTP/1.1 200 OK", await reader.ReadLineAsync());
+            }
+        }
+
+        static bool IsOfProducts(System.Text.Json.JsonElement entry) => entry.GetProperty("route").GetString() == "/api/products";
+        await TestApp.UntilAsync(() => app.Log("request_finished", "request_failed").Any(IsOfProducts), "the request is in the system log");
+        app.Faults.BeforeCommand = null;
+        (await customer.GetAsync("/api/orders")).IsOk();
+
+        var entry = Assert.Single(app.Log("request_finished", "request_failed"), IsOfProducts);
+        Assert.Equal(("request_finished", 499), (entry.GetProperty("event").GetString(), entry.GetProperty("status").GetInt32()));
+        // The web server writes an entry of its own if the pipeline itself fails.
+        Assert.DoesNotContain(app.Log(), line => line.GetProperty("event").GetString() == "ApplicationError");
+    }
+
     [Fact(Timeout = Limit.Normal)]
     public async Task TC_129_SQL_inside_a_value_is_only_text()
     {
@@ -105,16 +200,17 @@ public sealed class FailureTests
         (await app.Visitor.TrySignInAsync("sample.user' --")).IsRefused(401, "sign_in_failed");
         (await app.Visitor.TrySignInAsync("sample.user", "' OR '1'='1")).IsRefused(401, "sign_in_failed");
         (await app.Visitor.TrySignInAsync("harmless.name")).IsRefused(401, "sign_in_failed");
+        (await app.Visitor.SignUpAsync("new.customer")).IsCreated();
 
         Assert.Contains(statements, statement => statement.Contains("FROM accounts", StringComparison.Ordinal));
-        foreach (var value in new[] { "DROP TABLE", "'1'='1", "sample.user", "harmless.name" })
+        foreach (var value in new[] { "DROP TABLE", "'1'='1", "sample.user", "harmless.name", "new.customer" })
         {
             Assert.DoesNotContain(statements, statement => statement.Contains(value, StringComparison.OrdinalIgnoreCase));
         }
 
         Assert.Equal(sessions, await database.CountAsync("sessions"));
         Assert.Equal(tables, await TablesAsync(database));
-        Assert.Equal((2, 2, 3), (await database.CountAsync("orders"), await database.CountAsync("products"), await database.CountAsync("accounts")));
+        Assert.Equal((2, 2, 4), (await database.CountAsync("orders"), await database.CountAsync("products"), await database.CountAsync("accounts")));
     }
 
     private static async Task<string[]> TablesAsync(TestDatabase database) =>

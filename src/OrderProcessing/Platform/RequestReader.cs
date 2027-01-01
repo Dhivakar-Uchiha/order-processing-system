@@ -31,8 +31,11 @@ public sealed class RequestReader(AppSettings settings)
     private static readonly object BodyKey = new();
 
     /// <summary>An ID that is not a UUID cannot exist, so it is answered like an unknown one.</summary>
-    public static Result<Guid> ReadId(string text) =>
-        Guid.TryParseExact(text, "D", out var id) ? id : Refusal.NotFound;
+    public static Result<Guid> ReadId(string? text) => TryReadId(text, out var id) ? id : Refusal.NotFound;
+
+    /// <summary>The parser of .NET also takes spaces around the ID and signs inside it, so the text is compared too.</summary>
+    public static bool TryReadId(string? text, out Guid id) =>
+        Guid.TryParseExact(text, "D", out id) && id.ToString("D").Equals(text, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Reads the body to its end, once for each request, and keeps at most <see cref="MaxBodyBytes"/>. The web server

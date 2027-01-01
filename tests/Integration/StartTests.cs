@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using OrderProcessing.Accounts;
 using OrderProcessing.Platform.Database;
 using OrderProcessing.Tests.Integration.Support;
 
@@ -203,6 +204,38 @@ public sealed class StartTests
         else
         {
             Assert.Equal(0, await NumberOfTablesAsync(database));
+        }
+    }
+
+    /// <summary>Found by an audit: only the type of an unexpected failure was shown, and nobody could see where it happened.</summary>
+    [Fact(Timeout = Limit.Normal)]
+    public async Task An_unexpected_failure_names_its_place_and_no_secret()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        await using (await TestApp.StartAsync(database))
+        {
+        }
+
+        // The message of this failure repeats the whole row, with the hash of the password.
+        await database.ExecuteAsync(
+            """
+            CREATE FUNCTION repeat_values() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN RAISE EXCEPTION 'message-mark %', NEW USING DETAIL = NEW::text; END $$;
+            CREATE TRIGGER repeat_values BEFORE INSERT ON accounts FOR EACH ROW EXECUTE FUNCTION repeat_values();
+            """);
+        await using var program = ProgramProcess.Start(database.ConnectionString, ("AdminPassword", "secret-mark-8201"));
+        await EndedWithoutAPortAsync(program);
+
+        foreach (var shown in new[] { "P0001", "DbUpdateException", "Npgsql.PostgresException", $"{nameof(FirstAdmin)}.{nameof(FirstAdmin.CreateIfMissingAsync)}" })
+        {
+            Assert.Contains(shown, program.Console, StringComparison.Ordinal);
+        }
+
+        var password = new NpgsqlConnectionStringBuilder(database.ConnectionString).Password;
+        Assert.False(string.IsNullOrEmpty(password));
+        foreach (var hidden in new[] { password, "secret-mark-8201", "message-mark", "argon2" })
+        {
+            Assert.DoesNotContain(hidden, program.Console, StringComparison.OrdinalIgnoreCase);
         }
     }
 

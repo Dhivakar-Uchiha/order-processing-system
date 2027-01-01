@@ -172,6 +172,15 @@ public static class InterfaceDescription
             answer.Headers = Headers(withWait: false);
         }
 
+        if (description.HasLocation && operation.Responses["201"] is OpenApiResponse { Headers: { } headers })
+        {
+            headers["Location"] = new OpenApiHeader
+            {
+                Description = "The address of the new entry",
+                Schema = new OpenApiSchema { Type = JsonSchemaType.String, Format = "uri-reference" },
+            };
+        }
+
         foreach (var group in RefusalsOf(description, permission, roles).GroupBy(refusal => refusal.Status).OrderBy(group => group.Key))
         {
             operation.Responses[group.Key.ToString(CultureInfo.InvariantCulture)] = new OpenApiResponse
@@ -319,15 +328,19 @@ public static class InterfaceDescription
             switch ($"{owner}.{name}")
             {
                 case "Credentials.userName":
-                    (rule.MinLength, rule.MaxLength, rule.Pattern) = (3, 50, "^[A-Za-z0-9._-]+$");
+                    (rule.MinLength, rule.MaxLength, rule.Pattern) = (UserNames.Shortest, UserNames.Longest, UserNames.Characters);
+                    goto case "SignIn.userName";
+                case "SignIn.userName":
                     rule.Examples = ["sample.user"];
                     break;
                 case "Credentials.password":
-                    (rule.MinLength, rule.MaxLength, rule.Format) = (AppSettings.PasswordMinLength, AppSettings.PasswordMaxLength, "password");
-                    rule.Examples = ["invented-pass-1"];
+                    (rule.MinLength, rule.MaxLength) = (AppSettings.PasswordMinLength, AppSettings.PasswordMaxLength);
+                    goto case "SignIn.password";
+                case "SignIn.password":
+                    (rule.Format, rule.Examples) = ("password", ["invented-pass-1"]);
                     break;
                 case "NewProduct.name":
-                    (rule.MinLength, rule.MaxLength, rule.Examples) = (1, 100, ["Sample lamp"]);
+                    (rule.MinLength, rule.MaxLength, rule.Examples) = (ProductNames.Shortest, ProductNames.Longest, ["Sample lamp"]);
                     break;
                 case "NewProduct.price" or "Price.price" or "NewOrderLine.expectedPrice":
                     (rule.Minimum, rule.Maximum, rule.MultipleOf) = (Text(Prices.Lowest), Text(Prices.Highest), 0.01m);

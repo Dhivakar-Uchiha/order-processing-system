@@ -118,6 +118,20 @@ public sealed class OrderReadingTests
             (await scene.Admin.GetAsync($"/api/orders/{id}")).IsRefused(404, "not_found");
         }
     }
+
+    [Fact(Timeout = Limit.Normal)]
+    public async Task Only_the_exact_form_of_an_ID_finds_the_order()
+    {
+        await using var scene = await OrderScene.StartAsync();
+        var order = (await scene.Customer.OrderAsync(null, (scene.P1, 1, 10.50m))).IsCreated().Json.GetProperty("id").GetString()!;
+        Assert.StartsWith("0", order, StringComparison.Ordinal);
+
+        (await scene.Customer.GetAsync($"/api/orders/{order.ToUpperInvariant()}")).IsOk();
+        foreach (var id in new[] { $"%2B{order[1..]}", $"%20{order}", $"{order}%20", $"0x{order[2..]}" })
+        {
+            (await scene.Customer.GetAsync($"/api/orders/{id}")).IsRefused(404, "not_found");
+        }
+    }
 }
 
 public sealed class OrderListTests
@@ -247,6 +261,9 @@ public sealed class OrderListTests
         {
             await scene.Database.AddOrderAsync(scene.CustomerId, scene.P1, id: IdOf(number));
         }
+
+        // Without statistics PostgreSQL reads by an index that ends with the ID, and the order would be right by luck.
+        await scene.Database.ExecuteAsync("ANALYZE orders");
 
         Assert.Equal(numbers.Skip(5).Reverse().Select(IdOf), IdsOf(await scene.Admin.GetAsync("/api/orders")));
         Assert.Equal(numbers.Take(5).Reverse().Select(IdOf), IdsOf(await scene.Admin.GetAsync("/api/orders?page=2")));
