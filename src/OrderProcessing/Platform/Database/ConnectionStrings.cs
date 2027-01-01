@@ -8,8 +8,14 @@ namespace OrderProcessing.Platform.Database;
 /// </summary>
 public sealed class ConnectionStrings(AppSettings settings)
 {
+    /// <summary>
+    /// The largest pool, if the setting names no other number. PostgreSQL allows 100 connections by default, and the job,
+    /// a start and an administrator need some of them too.
+    /// </summary>
+    private const int LargestPool = 80;
+
     /// <summary>For requests: at most 5 seconds for each lock and 30 for a command (BR-018).</summary>
-    public string ForRequests { get; } = Build(settings.DatabaseConnection, lockSeconds: 5, commandSeconds: 30).ConnectionString;
+    public string ForRequests { get; } = WithLimitedPool(Build(settings.DatabaseConnection, lockSeconds: 5, commandSeconds: 30));
 
     /// <summary>
     /// For a run of the job: without the pool. A connection of the pool would stay open after a failure and keep the
@@ -32,6 +38,17 @@ public sealed class ConnectionStrings(AppSettings settings)
         };
         builder.Options = $"{builder.Options} -c lock_timeout={lockSeconds * 1000}".TrimStart();
         return builder;
+    }
+
+    private static string WithLimitedPool(NpgsqlConnectionStringBuilder builder)
+    {
+        // True only if the setting names a number, also if it is the default of Npgsql.
+        if (!builder.ShouldSerialize("Maximum Pool Size"))
+        {
+            builder.MaxPoolSize = LargestPool;
+        }
+
+        return builder.ConnectionString;
     }
 
     private static string WithoutPool(NpgsqlConnectionStringBuilder builder)
