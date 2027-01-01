@@ -241,11 +241,14 @@ public sealed class JobScheduleTests : JobTestBase
         await TestApp.UntilAsync(() => app.Log("job_finished", "job_skipped", "job_failed").Count == 1, "the attempt has ended");
         await timer.SettledAsync();
         Assert.Equal(At(10, 0, 12), await database.LastJobStartAsync());
+        // With a start time of 5 a second run would follow at once, and its stored start would be 12 as well.
+        Assert.Single(app.Log("job_started"));
 
         await timer.AdvanceAsync(TimeSpan.FromMilliseconds(4_999));
         Assert.Equal(At(10, 0, 12), await database.LastJobStartAsync());
         await timer.AdvanceAsync(TimeSpan.FromMilliseconds(1));
         Assert.Equal(At(10, 0, 17), await database.LastJobStartAsync());
+        Assert.Equal(2, app.Log("job_started").Count);
         Assert.Empty(app.Log("job_skipped", "job_failed"));
     }
 

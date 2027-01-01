@@ -65,13 +65,15 @@ public sealed class JobInstancesTests : JobTestBase
             await database.AddManyOrdersAsync(customer, product, 100, DateTime.UtcNow.AddSeconds(-5));
             await hold.WaitForAsync(1);
             var (startedA, startedB) = (Count(a, "job_started"), Count(b, "job_started"));
-            var aWorks = Count(a, "job_finished", "job_failed") < startedA;
-            var other = aWorks ? b : a;
-            var skippedBefore = AnotherRunWorks(other);
+            var (skippedA, skippedB) = (AnotherRunWorks(a), AnotherRunWorks(b));
 
             await Task.Delay(TimeSpan.FromSeconds(4));
 
             Assert.Equal((startedA, startedB), (Count(a, "job_started"), Count(b, "job_started")));
+            // A second run could also have started just before the numbers were read. So exactly one may be open.
+            var (openA, openB) = (startedA - Count(a, "job_finished", "job_failed"), startedB - Count(b, "job_finished", "job_failed"));
+            Assert.Equal(1, openA + openB);
+            var (other, skippedBefore) = openA == 1 ? (b, skippedB) : (a, skippedA);
             Assert.True(AnotherRunWorks(other) - skippedBefore >= 2, "The other process should have skipped at least 2 runs.");
         }
 
