@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
+using Microsoft.Extensions.DependencyInjection;
+using OrderProcessing.Accounts;
 using OrderProcessing.Tests.Integration.Support;
 
 namespace OrderProcessing.Tests.Integration;
@@ -88,13 +90,17 @@ public sealed class SignInTimeTests(ITestOutputHelper output)
         await TimedAsync(app, "known.user0");
         await TimedAsync(app, "other.user0");
 
-        List<double> known = [], unknown = [];
+        var hasher = app.Services.GetRequiredService<PasswordHasher>();
+        List<double> known = [], unknown = [], hash = [];
         for (var i = 1; i <= Attempts; i++)
         {
             var (ofKnown, knownMs) = await TimedAsync(app, $"known.user{i}");
             var (ofUnknown, unknownMs) = await TimedAsync(app, $"other.user{i}");
             known.Add(knownMs);
             unknown.Add(unknownMs);
+            var watch = Stopwatch.StartNew();
+            await hasher.HashAsync("another-pass-1", CancellationToken.None);
+            hash.Add(watch.Elapsed.TotalMilliseconds);
 
             ofKnown.IsRefused(401, "sign_in_failed");
             ofUnknown.IsRefused(401, "sign_in_failed");
@@ -102,11 +108,18 @@ public sealed class SignInTimeTests(ITestOutputHelper output)
             Assert.Equal(HeadersOf(ofKnown), HeadersOf(ofUnknown));
         }
 
-        var (middleOfKnown, middleOfUnknown) = (known.Order().ElementAt(Attempts / 2), unknown.Order().ElementAt(Attempts / 2));
-        output.WriteLine(string.Create(CultureInfo.InvariantCulture,
-            $"Middle time: known name {middleOfKnown:F1} ms, unknown name {middleOfUnknown:F1} ms"));
-        Assert.True(middleOfUnknown >= middleOfKnown / 2, $"Known: {middleOfKnown} ms, unknown: {middleOfUnknown} ms");
+        var (ofKnownName, ofUnknownName, ofHash) = (MiddleOf(known), MiddleOf(unknown), MiddleOf(hash));
+        var times = string.Create(CultureInfo.InvariantCulture,
+            $"Middle time: known name {ofKnownName:F1} ms, unknown name {ofUnknownName:F1} ms, one hash {ofHash:F1} ms");
+        output.WriteLine(times);
+        Assert.True(ofUnknownName >= ofKnownName / 2, times);
+
+        // With a slow database the hash is less than half of the whole time, and the check above could stay green without it.
+        // So the unknown name may also not be faster by more than half a hash.
+        Assert.True(ofKnownName - ofUnknownName < ofHash / 2, times);
     }
+
+    private static double MiddleOf(List<double> times) => times.Order().ElementAt(times.Count / 2);
 
     private static async Task<(Answer Answer, double Milliseconds)> TimedAsync(TestApp app, string userName)
     {
