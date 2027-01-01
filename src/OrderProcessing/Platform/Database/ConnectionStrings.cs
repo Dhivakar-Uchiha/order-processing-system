@@ -45,7 +45,7 @@ public sealed class ConnectionStrings(AppSettings settings)
         // True only if the setting names a number, also if it is the default of Npgsql.
         if (!builder.ShouldSerialize("Maximum Pool Size"))
         {
-            builder.MaxPoolSize = LargestPool;
+            builder.MaxPoolSize = Math.Max(LargestPool, builder.MinPoolSize);
         }
 
         return builder.ConnectionString;
