@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net.Http.Headers;
 using System.Text.Json;
+using Microsoft.AspNetCore.Http.Features;
 
 namespace OrderProcessing.Platform;
 
@@ -19,6 +20,13 @@ public sealed class RequestReader(AppSettings settings)
 {
     public const int MaxBodyBytes = 262_144;
 
+    /// <summary>
+    /// A body that is too large is read on and thrown away up to this size. If the connection were closed while the
+    /// caller still sends, the caller would see a broken connection and not the answer 413.
+    /// </summary>
+    private const int MaxReadBytes = 8 * MaxBodyBytes;
+
+    private const int PartBytes = 16_384;
     private const int LongestFieldName = 100;
     private static readonly object BodyKey = new();
 
@@ -27,8 +35,9 @@ public sealed class RequestReader(AppSettings settings)
         Guid.TryParseExact(text, "D", out var id) ? id : Refusal.NotFound;
 
     /// <summary>
-    /// Reads the body to its end, once for each request. The web server applies its limit of
-    /// <see cref="MaxBodyBytes"/> only while somebody reads.
+    /// Reads the body to its end, once for each request, and keeps at most <see cref="MaxBodyBytes"/>. The web server
+    /// applies a limit only while somebody reads, and closes the connection at once. So its limit is raised here to
+    /// <see cref="MaxReadBytes"/>, and this method refuses what is too large.
     /// </summary>
     public static async Task<Result<byte[]>> ReadWholeBodyAsync(HttpRequest request, CancellationToken cancellationToken)
     {
@@ -37,10 +46,31 @@ public sealed class RequestReader(AppSettings settings)
             return alreadyRead;
         }
 
+        if (request.HttpContext.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit)
+        {
+            limit.MaxRequestBodySize = MaxReadBytes;
+        }
+
         try
         {
             using var buffer = new MemoryStream();
-            await request.Body.CopyToAsync(buffer, cancellationToken);
+            var part = new byte[PartBytes];
+            var size = 0;
+            int length;
+            while ((length = await request.Body.ReadAsync(part, cancellationToken)) > 0)
+            {
+                size += length;
+                if (size <= MaxBodyBytes)
+                {
+                    buffer.Write(part, 0, length);
+                }
+            }
+
+            if (size > MaxBodyBytes)
+            {
+                return Refusal.RequestTooLarge;
+            }
+
             var body = buffer.ToArray();
             request.HttpContext.Items[BodyKey] = body;
             return body;
