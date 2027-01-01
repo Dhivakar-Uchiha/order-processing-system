@@ -2,7 +2,7 @@
 
 | Version | Status | Approved on | Author and project owner |
 |---|---|---|---|
-| 1 | Approved | 01/01/2027 | Dhivakar Sathiyamoorthi |
+| 2 | Approved | 01/01/2027 | Dhivakar Sathiyamoorthi |
 
 ## D-001 One application, divided into modules
 - Status: ACCEPTED on 01/01/2027
@@ -164,4 +164,5 @@
 - Decision and reason: C. A would be a further function without a token, against SEC-001. B starts the program during the build, so the start would need an exception for it, and no requirement asks for the file.
 - Cost and disadvantages: no machine can read the contract.
 - Look at it again when: another team writes a client. Then B is the next step.
+- Changed in version 2 (documentation only, decision of the project owner on 01/01/2027): NFR-006 now also allows supporting documents. `API.md` describes each function with a ready request, and `README.md` keeps the requests for the main way through the system. There is still no Swagger page, and the contract stays in `SOFTWARE_DESIGN.md`.
 - Decided by: recommended by AI, accepted by the project owner on 01/01/2027
