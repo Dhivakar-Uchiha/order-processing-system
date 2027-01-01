@@ -17,8 +17,8 @@ public sealed class AccountTable : IEntityTypeConfiguration<Account>
         });
         builder.HasKey(account => account.Id).HasName("pk_accounts");
         builder.Property(account => account.Id).HasColumnName("id").ValueGeneratedNever();
-        builder.Property(account => account.UserName).HasColumnName("user_name").HasMaxLength(50);
-        builder.Property(account => account.UserNameKey).HasColumnName("user_name_key").HasMaxLength(50);
+        builder.Property(account => account.UserName).HasColumnName("user_name").HasMaxLength(UserNames.Longest);
+        builder.Property(account => account.UserNameKey).HasColumnName("user_name_key").HasMaxLength(UserNames.Longest);
         builder.Property(account => account.PasswordHash).HasColumnName("password_hash").HasMaxLength(200);
         builder.Property(account => account.Role).HasColumnName("role").HasMaxLength(10);
         builder.Property(account => account.CreatedAt).HasColumnName("created_at");

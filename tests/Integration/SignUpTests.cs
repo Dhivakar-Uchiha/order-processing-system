@@ -127,6 +127,20 @@ public sealed class SignUpTests
     }
 
     [Fact(Timeout = Limit.Normal)]
+    public async Task All_addresses_of_one_IPv6_network_are_one_source()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        await using var app = await TestApp.StartAsync(database);
+        for (var n = 1; n <= 10; n++)
+        {
+            (await SignUpAsync(app, $"free.user{n}", $"2001:db8:0:1::{n}")).IsCreated();
+        }
+
+        (await SignUpAsync(app, "late.user", "2001:db8:0:1:ffff::1")).IsRefused(429, "too_many_requests");
+        (await SignUpAsync(app, "late.user", "2001:db8:0:2::1")).IsCreated();
+    }
+
+    [Fact(Timeout = Limit.Normal)]
     public async Task TC_121_User_names()
     {
         await using var database = await TestDatabase.CreateAsync();

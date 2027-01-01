@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Sockets;
 using OrderProcessing.Platform;
 
 namespace OrderProcessing.Accounts;
@@ -7,6 +8,9 @@ namespace OrderProcessing.Accounts;
 public static class AccountEndpoints
 {
     private sealed record Credentials(string? UserName, string? Password);
+
+    // A type of its own, because the limits of the sign-up are no rule here: every other value is only a wrong one (401).
+    private sealed record SignInBody(string? UserName, string? Password);
 
     public static void MapAccounts(this IEndpointRouteBuilder app)
     {
@@ -31,21 +35,31 @@ public static class AccountEndpoints
 
         app.MapPost("/api/sessions", async (HttpRequest http, SignIn signIn, CancellationToken ct) =>
         {
-            var body = await RequestReader.ReadBodyAsync<Credentials>(http, ct);
+            var body = await RequestReader.ReadBodyAsync<SignInBody>(http, ct);
             return body.Refusal is not null
                 ? Answers.Refused(body.Refusal)
                 : Answers.From(await signIn.RunAsync(body.Value.UserName, body.Value.Password, SourceOf(http)));
         }).AllowAnonymous().Describe(new FunctionDescription("Sign in and get an access token", typeof(SessionView))
         {
-            Body = typeof(Credentials),
+            Body = typeof(SignInBody),
             Refusals = [Refusal.InvalidInput(), Refusal.SignInFailed, Refusal.TooManyRequests(TimeSpan.Zero)],
         });
     }
 
-    /// <summary>The address of the connection. A header that names another one is ignored, because a caller can invent it.</summary>
+    /// <summary>
+    /// The address of the connection. A header that names another one is ignored, because a caller can invent it. Of an
+    /// IPv6 address only the network counts, the first 64 bits: one caller can use all addresses of it.
+    /// </summary>
     private static string SourceOf(HttpRequest http)
     {
         var address = http.HttpContext.Connection.RemoteIpAddress ?? IPAddress.None;
-        return (address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address).ToString();
+        if (address.IsIPv4MappedToIPv6 || address.AddressFamily == AddressFamily.InterNetwork)
+        {
+            return address.MapToIPv4().ToString();
+        }
+
+        var bytes = address.GetAddressBytes();
+        bytes.AsSpan(8).Clear();
+        return new IPAddress(bytes).ToString();
     }
 }

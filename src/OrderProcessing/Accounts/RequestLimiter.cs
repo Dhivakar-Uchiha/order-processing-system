@@ -70,6 +70,12 @@ public sealed class RequestLimiter : IDisposable
             var count = _counts[place.AccountId];
             count.Unconfirmed--;
             count.EndMinuteIfOver(Now);
+            if (place.CameInAt < count.LastMinuteEnd)
+            {
+                // It came in during a minute that is over by now. Its place was taken there, so the next minute does not count it.
+                return;
+            }
+
             count.MinuteStart ??= place.CameInAt;
             count.Confirmed++;
         }
@@ -107,6 +113,7 @@ public sealed class RequestLimiter : IDisposable
     private sealed class Count
     {
         public TimeSpan? MinuteStart { get; set; }
+        public TimeSpan LastMinuteEnd { get; private set; }
         public int Confirmed { get; set; }
         public int Unconfirmed { get; set; }
         public bool RefusalReported { get; set; }
@@ -115,6 +122,7 @@ public sealed class RequestLimiter : IDisposable
         {
             if (MinuteStart is { } start && now - start >= Minute)
             {
+                LastMinuteEnd = start + Minute;
                 MinuteStart = null;
                 Confirmed = 0;
                 RefusalReported = false;

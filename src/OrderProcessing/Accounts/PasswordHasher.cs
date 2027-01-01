@@ -82,6 +82,7 @@ public sealed class PasswordHasher : IDisposable
             MemorySize = memoryInKiB,
             NumberOfPasses = passes,
         });
+        // NSec takes the bytes of a text as UTF-16. Another form would make all stored hashes worthless.
         return algorithm.DeriveBytes(password, salt, length);
     }
 }

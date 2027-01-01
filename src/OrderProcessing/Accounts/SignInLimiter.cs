@@ -26,7 +26,6 @@ public sealed class SignInLimiter : IDisposable
     private static readonly TimeSpan TimeBetweenChecks = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan ShortWait = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan CleaningInterval = TimeSpan.FromMinutes(1);
-    private const int LongestName = 50;
 
     private readonly Lock _lock = new();
     private readonly Dictionary<string, NameState> _names = [];
@@ -220,7 +219,7 @@ public sealed class SignInLimiter : IDisposable
     private static string KeyOf(string name)
     {
         var key = name.ToLowerInvariant();
-        return key.Length <= LongestName ? key : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)));
+        return key.Length <= UserNames.Longest ? key : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)));
     }
 
     private static TimeSpan? Longer(TimeSpan? first, TimeSpan? second) =>

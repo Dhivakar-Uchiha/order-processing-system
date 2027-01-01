@@ -32,6 +32,9 @@ public static partial class UserNames
     /// <summary>The reserved name of the first Admin (SEC-013).</summary>
     public const string Admin = "admin";
 
+    public const int Shortest = 3;
+    public const int Longest = 50;
+    public const string Characters = "^[A-Za-z0-9._-]+$";
     public const string Rule = "3 to 50 characters: letters A to Z, digits, dot, hyphen and underscore";
 
     public static bool IsAllowed(string name) => Pattern().IsMatch(name);
