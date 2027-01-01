@@ -74,7 +74,7 @@ public static class TestData
     public static Task<List<Dictionary<string, object?>>> AuditAsync(this TestDatabase database, params string[] kinds) =>
         kinds.Length == 0
             ? database.QueryAsync("SELECT * FROM audit_entries WHERE actor <> 'system' ORDER BY id")
-            : database.QueryAsync("SELECT * FROM audit_entries WHERE actor <> 'system' AND kind = ANY($1) ORDER BY id", kinds);
+            : database.QueryAsync("SELECT * FROM audit_entries WHERE actor <> 'system' AND kind = ANY($1) ORDER BY id", [kinds]);
 
     /// <summary>From now on the database refuses audit entries, until <see cref="AllowAuditAsync"/>.</summary>
     /// <param name="condition">Which new entries are refused, for example NEW.order_id = '...'.</param>
