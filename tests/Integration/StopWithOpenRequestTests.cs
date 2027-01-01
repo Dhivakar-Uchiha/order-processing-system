@@ -43,5 +43,7 @@ public sealed class StopWithOpenRequestTests
         Assert.Equal("application stops", failed.GetProperty("reason").GetString());
         Assert.Equal(2_000, failed.GetProperty("movedOrders").GetInt32());
         Assert.Equal(500, await database.CountAsync("orders", "status = 'PENDING'"));
+        // A caller who breaks off is no failure of the application.
+        Assert.Empty(app.Log("request_failed"));
     }
 }
