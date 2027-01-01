@@ -22,8 +22,8 @@ public static class Command
     [
         "DB_PASSWORD", "APP_PORT", "TEST_DB_PORT", "CurrencyCode", "AdminPassword", "JobIntervalSeconds", "MinimumOrderAgeSeconds",
         "MaxOrderLines", "MaxLineQuantity", "DefaultPageSize", "MaxPageSize", "SessionIdleSeconds", "SessionMaxSeconds",
-        "RequestsPerMinute", "SignInFailuresPerUserName", "SignInFailuresPerSource", "SignUpsPerSource", "LogRetentionDays",
-        "COMPOSE_PROJECT_NAME", "COMPOSE_PROFILES", "COMPOSE_FILE", "COMPOSE_ENV_FILES",
+        "RequestsPerMinute", "SignInFailuresPerUserName", "SignInFailuresPerSource", "SignInsPerUserName", "SignUpsPerSource", "LogRetentionDays",
+        "ASPNETCORE_ENVIRONMENT", "COMPOSE_PROJECT_NAME", "COMPOSE_PROFILES", "COMPOSE_FILE", "COMPOSE_ENV_FILES",
     ];
 
     /// <summary>The folder of the repository.</summary>

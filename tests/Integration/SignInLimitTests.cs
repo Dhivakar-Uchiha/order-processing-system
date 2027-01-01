@@ -265,6 +265,109 @@ public sealed class SignInLimitTests
         }
     }
 
+    [Theory(Timeout = Limit.Normal)]
+    [InlineData('a')]
+    [InlineData('b')]
+    [InlineData('c')]
+    [InlineData('d')]
+    [InlineData('e')]
+    public async Task TC_134_Limit_for_successful_sign_ins(char part)
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        await using var relay = new TcpRelay(database);
+        await using var app = await TestApp.StartAsync(database, options =>
+        {
+            options.ConnectionString = relay.ConnectionString;
+            if (part is 'd' or 'e')
+            {
+                options.Settings["SignInsPerUserName"] = part == 'd' ? "3" : "1";
+            }
+        });
+        await database.AddAccountAsync("sample.user");
+        await database.AddAccountAsync("other.user");
+        switch (part)
+        {
+            case 'a':
+                var session = await app.Visitor.From(SourceA).SignInAsync("sample.user");
+                for (var i = 2; i <= 10; i++)
+                {
+                    app.Clock.AdvanceSeconds(1);
+                    await SucceedsAsync(app, i % 2 == 0 ? "Sample.User" : "sample.user", i % 2 == 0 ? SourceA : SourceB);
+                }
+
+                IsLimited(await TryAsync(app, "sample.user", TestData.Password, SourceA), 891);
+                IsLimited(await TryAsync(app, "SAMPLE.USER", TestData.Password, SourceB), 891);
+                // A wrong password is refused in the same way, and is not checked.
+                IsLimited(await TryAsync(app, "sample.user", Wrong), 891);
+                (await session.GetAsync("/api/orders")).IsOk();
+                await SucceedsAsync(app, "other.user");
+                Assert.Empty(await database.AuditAsync("sign_in_refused"));
+                Assert.Single(await database.AuditAsync("sign_in_limit_began"));
+                Assert.Equal(11, await database.CountAsync("sessions"));
+                break;
+
+            case 'b':
+                for (var i = 0; i < 10; i++)
+                {
+                    await SucceedsAsync(app, "sample.user");
+                }
+
+                // Attempts during the limit do not make it longer.
+                app.Clock.Advance(new TimeSpan(0, 14, 59));
+                IsLimited(await TryAsync(app, "sample.user", TestData.Password), 1);
+                app.Clock.AdvanceSeconds(1);
+                await SucceedsAsync(app, "sample.user");
+                break;
+
+            case 'c':
+                // The 15 minutes move on with the time, and failures count on their own.
+                await SucceedsAsync(app, "sample.user");
+                app.Clock.AdvanceTo(10, 14, 0);
+                for (var i = 0; i < 8; i++)
+                {
+                    await SucceedsAsync(app, "sample.user");
+                }
+
+                await FailsAsync(app, "sample.user", 4);
+                await SucceedsAsync(app, "sample.user");
+                app.Clock.AdvanceTo(10, 15, 1);
+                await FailsAsync(app, "sample.user", 4);
+                await SucceedsAsync(app, "sample.user");
+                app.Clock.AdvanceTo(10, 15, 2);
+                IsLimited(await TryAsync(app, "sample.user", TestData.Password), 838);
+                break;
+
+            case 'd':
+                List<Task<Answer>> attempts;
+                await using (var hold = await Hold.TableAsync(database, "accounts"))
+                {
+                    attempts = [.. Enumerable.Range(0, 10).Select(_ => TryAsync(app, "sample.user", TestData.Password))];
+                    await TestApp.UntilAsync(() => attempts.Count(attempt => attempt.IsCompleted) == 7, "7 of 10 sign-ins are refused", 4);
+                    await hold.WaitForAsync(3);
+                }
+
+                var answers = await Task.WhenAll(attempts);
+                Assert.Equal((3, 7), (answers.Count(answer => answer.Status == 200), answers.Count(answer => answer.Status == 429)));
+                Assert.Equal(3, await database.CountAsync("sessions"));
+                IsLimited(await TryAsync(app, "sample.user", TestData.Password), 900);
+                break;
+
+            case 'e':
+                // A sign-in that could not be finished is no success.
+                relay.Close();
+                (await TryAsync(app, "sample.user", TestData.Password)).IsRefused(503, "database_not_available");
+                relay.Open();
+
+                // Here the password was right, and only the session could not be saved.
+                await database.RefuseAuditAsync();
+                (await TryAsync(app, "sample.user", TestData.Password)).IsRefused(500, "unexpected_failure");
+                await database.AllowAuditAsync();
+                await SucceedsAsync(app, "sample.user");
+                IsLimited(await TryAsync(app, "sample.user", TestData.Password), 900);
+                break;
+        }
+    }
+
     /// <summary>21 right sign-ins of different names from one source: 20 of them may run at once.</summary>
     private static async Task ManyRightOnesAtOnceAsync(TestDatabase database, TestApp app)
     {

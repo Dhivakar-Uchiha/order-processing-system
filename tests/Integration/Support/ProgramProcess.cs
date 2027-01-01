@@ -12,7 +12,7 @@ public sealed partial class ProgramProcess : IAsyncDisposable
     [
         "JobIntervalSeconds", "MinimumOrderAgeSeconds", "CurrencyCode", "MaxOrderLines", "MaxLineQuantity", "DefaultPageSize",
         "MaxPageSize", "SessionIdleSeconds", "SessionMaxSeconds", "RequestsPerMinute", "SignInFailuresPerUserName",
-        "SignInFailuresPerSource", "SignUpsPerSource", "LogRetentionDays", "AdminPassword", "LogFolder",
+        "SignInFailuresPerSource", "SignInsPerUserName", "SignUpsPerSource", "LogRetentionDays", "AdminPassword", "LogFolder",
         "ConnectionStrings__Database", "ConnectionStrings__TestDatabase", "DB_PASSWORD", "ASPNETCORE_HTTP_PORTS",
     ];
 

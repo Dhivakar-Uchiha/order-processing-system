@@ -16,6 +16,8 @@ services:
     networks: [internal]
     environment:
       ConnectionStrings__Database: "Host=db;Database=order_processing;Username=order_app;Password=${DB_PASSWORD:?Set DB_PASSWORD in the file .env, see .env.example}"
+      # Development adds the Swagger page. Every other value, and none, leaves it out.
+      ASPNETCORE_ENVIRONMENT: "${ASPNETCORE_ENVIRONMENT:-Production}"
       CurrencyCode: "${CurrencyCode:-}"
       AdminPassword: "${AdminPassword:-}"
       JobIntervalSeconds: "${JobIntervalSeconds:-}"
@@ -29,6 +31,7 @@ services:
       RequestsPerMinute: "${RequestsPerMinute:-}"
       SignInFailuresPerUserName: "${SignInFailuresPerUserName:-}"
       SignInFailuresPerSource: "${SignInFailuresPerSource:-}"
+      SignInsPerUserName: "${SignInsPerUserName:-}"
       SignUpsPerSource: "${SignUpsPerSource:-}"
       LogRetentionDays: "${LogRetentionDays:-}"
     volumes:

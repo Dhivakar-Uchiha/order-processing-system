@@ -19,6 +19,7 @@ public sealed class SettingsTests
         { "RequestsPerMinute", 120, 1, 10_000, "", "", "" },
         { "SignInFailuresPerUserName", 5, 1, 100, "", "", "" },
         { "SignInFailuresPerSource", 20, 1, 100, "", "", "" },
+        { "SignInsPerUserName", 10, 1, 100, "", "", "" },
         { "SignUpsPerSource", 10, 1, 100, "", "", "" },
         { "LogRetentionDays", 30, 1, 365, "", "", "" },
     };
@@ -62,7 +63,7 @@ public sealed class SettingsTests
         var wrong = WholeNumbers.Select(row => row.Data.Item1).ToList();
         var all = Read([.. wrong.Select(name => (name, (string?)"abc")), ("CurrencyCode", null), ("AdminPassword", "short"), ("ConnectionStrings:Database", null)]);
         Assert.Null(all.Settings);
-        Assert.Equal(16, all.Problems.Count);
+        Assert.Equal(17, all.Problems.Count);
         Assert.All([.. wrong, "CurrencyCode", "AdminPassword", "ConnectionStrings__Database"], name =>
             Assert.Single(all.Problems, problem => problem.StartsWith(name + ":", StringComparison.Ordinal)));
     }

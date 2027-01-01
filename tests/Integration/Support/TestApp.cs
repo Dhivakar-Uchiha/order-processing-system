@@ -44,6 +44,8 @@ public sealed class TestAppOptions
 
     public TestClock Clock { get; set; } = new();
 
+    public string Environment { get; set; } = "Production";
+
     /// <summary>Off, because the first run of the timer would move orders in the middle of other cases.</summary>
     public bool WithJobTimer { get; set; }
 
@@ -62,7 +64,7 @@ public sealed class TestApp : IAsyncDisposable
     [
         "JobIntervalSeconds", "MinimumOrderAgeSeconds", "MaxOrderLines", "MaxLineQuantity", "DefaultPageSize", "MaxPageSize",
         "SessionIdleSeconds", "SessionMaxSeconds", "RequestsPerMinute", "SignInFailuresPerUserName", "SignInFailuresPerSource",
-        "SignUpsPerSource", "LogRetentionDays", "AdminPassword",
+        "SignInsPerUserName", "SignUpsPerSource", "LogRetentionDays", "AdminPassword",
     ];
 
     private readonly Factory _factory;
@@ -235,7 +237,7 @@ public sealed class TestApp : IAsyncDisposable
                 builder.UseSetting(name, value);
             }
 
-            builder.UseEnvironment("Production");
+            builder.UseEnvironment(options.Environment);
             builder.ConfigureTestServices(services =>
             {
                 services.RemoveAll<TimeProvider>();

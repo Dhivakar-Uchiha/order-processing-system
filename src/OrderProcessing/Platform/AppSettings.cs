@@ -24,6 +24,7 @@ public sealed record AppSettings
     public required int RequestsPerMinute { get; init; }
     public required int SignInFailuresPerUserName { get; init; }
     public required int SignInFailuresPerSource { get; init; }
+    public required int SignInsPerUserName { get; init; }
     public required int SignUpsPerSource { get; init; }
     public required int LogRetentionDays { get; init; }
     public required string LogFolder { get; init; }
@@ -86,6 +87,7 @@ public sealed record AppSettings
         var requestsPerMinute = Number("RequestsPerMinute", 120, 1, 10_000);
         var failuresPerUserName = Number("SignInFailuresPerUserName", 5, 1, 100);
         var failuresPerSource = Number("SignInFailuresPerSource", 20, 1, 100);
+        var signInsPerUserName = Number("SignInsPerUserName", 10, 1, 100);
         var signUpsPerSource = Number("SignUpsPerSource", 10, 1, 100);
         var logRetention = Number("LogRetentionDays", 30, 1, 365);
 
@@ -103,6 +105,7 @@ public sealed record AppSettings
             RequestsPerMinute = requestsPerMinute,
             SignInFailuresPerUserName = failuresPerUserName,
             SignInFailuresPerSource = failuresPerSource,
+            SignInsPerUserName = signInsPerUserName,
             SignUpsPerSource = signUpsPerSource,
             LogRetentionDays = logRetention,
             LogFolder = configuration["LogFolder"] is { Length: > 0 } folder ? folder : "logs",
@@ -128,6 +131,7 @@ public sealed record AppSettings
         [nameof(RequestsPerMinute)] = RequestsPerMinute,
         [nameof(SignInFailuresPerUserName)] = SignInFailuresPerUserName,
         [nameof(SignInFailuresPerSource)] = SignInFailuresPerSource,
+        [nameof(SignInsPerUserName)] = SignInsPerUserName,
         [nameof(SignUpsPerSource)] = SignUpsPerSource,
         [nameof(LogRetentionDays)] = LogRetentionDays,
     };

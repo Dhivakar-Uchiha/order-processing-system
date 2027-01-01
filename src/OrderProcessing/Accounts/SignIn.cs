@@ -35,6 +35,7 @@ public sealed class SignIn(
 
         var outcome = SignInOutcome.NotChecked;
         Guid? accountId = null;
+        Result<SessionView>? opened = null;
         bool limitBegan;
         try
         {
@@ -42,25 +43,30 @@ public sealed class SignIn(
             accountId = account?.Id;
             if (await passwords.CheckAsync(password!, account?.PasswordHash, CancellationToken.None))
             {
-                var session = await OpenSessionAsync(account!.Id);
+                opened = await OpenSessionAsync(account!.Id);
                 outcome = SignInOutcome.Success;
-                return session;
             }
-
-            outcome = SignInOutcome.Failure;
+            else
+            {
+                outcome = SignInOutcome.Failure;
+            }
         }
         finally
         {
             limitBegan = limiter.End(userName!, source, outcome);
         }
 
-        await audit.WriteRefusalAsync(RefusedEntry(AuditKinds.SignInRefused, accountId));
+        if (opened is null)
+        {
+            await audit.WriteRefusalAsync(RefusedEntry(AuditKinds.SignInRefused, accountId));
+        }
+
         if (limitBegan)
         {
             await audit.WriteRefusalAsync(RefusedEntry(AuditKinds.SignInLimitBegan, accountId));
         }
 
-        return Refusal.SignInFailed;
+        return opened ?? Refusal.SignInFailed;
     }
 
     private async Task<Account?> FindAsync(string userName)

@@ -60,7 +60,7 @@ public sealed class SignInLimiter : IDisposable
             nameState.LastAttempt = now;
             sourceState.LastAttempt = now;
 
-            var wait = Longer(WaitForName(nameState, now), WaitForSource(sourceState, now));
+            var wait = Longer(Longer(WaitForName(nameState, now), WaitAfterSuccesses(nameState, now)), WaitForSource(sourceState, now));
             if (wait is null)
             {
                 // Only an allowed attempt keeps its name. Otherwise a refused source could fill the memory with new names.
@@ -92,7 +92,9 @@ public sealed class SignInLimiter : IDisposable
                 case SignInOutcome.Success:
                     // The count of the source stays: one right password must not open the way for more guesses.
                     nameState.Clear();
-                    return false;
+                    nameState.Successes.ForgetBefore(now - Window);
+                    nameState.Successes.Enqueue(now);
+                    return nameState.Successes.Count >= _settings.SignInsPerUserName;
                 case SignInOutcome.Failure:
                     var nameLimitBegan = AddFailure(nameState, now);
                     var sourceLimitBegan = AddFailure(sourceState, now);
@@ -111,7 +113,7 @@ public sealed class SignInLimiter : IDisposable
             var now = Now;
             var attempts = GetOrAdd(_signUps, source);
             attempts.LastAttempt = now;
-            attempts.ForgetBefore(now - Window);
+            attempts.Times.ForgetBefore(now - Window);
             if (attempts.Times.Count >= _settings.SignUpsPerSource)
             {
                 return attempts.Times.Peek() + Window - now;
@@ -146,7 +148,7 @@ public sealed class SignInLimiter : IDisposable
 
         if (!state.IsLimited)
         {
-            state.ForgetBefore(now - Window);
+            state.Times.ForgetBefore(now - Window);
             return state.Times.Count + state.Running >= _settings.SignInFailuresPerUserName ? ShortWait : null;
         }
 
@@ -159,6 +161,21 @@ public sealed class SignInLimiter : IDisposable
         return state.Running > 0 ? ShortWait : null;
     }
 
+    /// <summary>
+    /// Only right passwords start this limit, so nobody can shut out somebody else. A refused attempt does not make it longer.
+    /// Checks that are still running take a place for a moment, because nobody knows yet how they end.
+    /// </summary>
+    private TimeSpan? WaitAfterSuccesses(NameState state, TimeSpan now)
+    {
+        state.Successes.ForgetBefore(now - Window);
+        if (state.Successes.Count >= _settings.SignInsPerUserName)
+        {
+            return state.Successes.Peek() + Window - now;
+        }
+
+        return state.Successes.Count + state.Running >= _settings.SignInsPerUserName ? ShortWait : null;
+    }
+
     private TimeSpan? WaitForSource(SourceState state, TimeSpan now)
     {
         if (now < state.RefusedUntil)
@@ -166,7 +183,7 @@ public sealed class SignInLimiter : IDisposable
             return state.RefusedUntil - now;
         }
 
-        state.ForgetBefore(now - Window);
+        state.Times.ForgetBefore(now - Window);
         return state.Times.Count + state.Running >= _settings.SignInFailuresPerSource ? ShortWait : null;
     }
 
@@ -179,7 +196,7 @@ public sealed class SignInLimiter : IDisposable
             return false;
         }
 
-        state.ForgetBefore(now - Window);
+        state.Times.ForgetBefore(now - Window);
         state.Times.Enqueue(now);
         state.IsLimited = state.Times.Count >= _settings.SignInFailuresPerUserName;
         return state.IsLimited;
@@ -187,7 +204,7 @@ public sealed class SignInLimiter : IDisposable
 
     private bool AddFailure(SourceState state, TimeSpan now)
     {
-        state.ForgetBefore(now - Window);
+        state.Times.ForgetBefore(now - Window);
         state.Times.Enqueue(now);
         if (state.Times.Count < _settings.SignInFailuresPerSource)
         {
@@ -234,16 +251,20 @@ public sealed class SignInLimiter : IDisposable
 
     private class Attempts
     {
-        /// <summary>The times that still count, the oldest one first.</summary>
-        public Queue<TimeSpan> Times { get; } = new();
+        /// <summary>The failures, or the sign-ups, that still count.</summary>
+        public Times Times { get; } = new();
         public int Running { get; set; }
         public TimeSpan LastAttempt { get; set; }
+    }
 
+    /// <summary>Times in their order, the oldest one first.</summary>
+    private sealed class Times : Queue<TimeSpan>
+    {
         public void ForgetBefore(TimeSpan border)
         {
-            while (Times.TryPeek(out var oldest) && oldest <= border)
+            while (TryPeek(out var oldest) && oldest <= border)
             {
-                Times.Dequeue();
+                Dequeue();
             }
         }
     }
@@ -252,7 +273,9 @@ public sealed class SignInLimiter : IDisposable
     {
         public bool IsLimited { get; set; }
         public TimeSpan LastFailure { get; set; }
+        public Times Successes { get; } = new();
 
+        /// <summary>Forgets the failures.</summary>
         public void Clear()
         {
             Times.Clear();
