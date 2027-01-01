@@ -1,0 +1,12 @@
+bin/
+obj/
+.vs/
+.vscode/
+.idea/
+*.user
+launchSettings.json
+.env
+logs/
+TestResults/
+artifacts/
+.claude/

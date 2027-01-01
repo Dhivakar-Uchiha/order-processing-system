@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>OrderProcessing.Tests.Unit</RootNamespace>
+    <AssemblyName>OrderProcessing.Tests.Unit</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <!-- The commands of the test plan use the filters of VSTest, which the new test platform does not know. -->
+    <IsTestingPlatformApplication>false</IsTestingPlatformApplication>
+    <NoWarn>$(NoWarn);CA1707;CA1861</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/OrderProcessing/OrderProcessing.csproj" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

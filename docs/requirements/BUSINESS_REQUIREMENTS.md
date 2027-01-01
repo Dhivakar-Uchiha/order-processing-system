@@ -2,11 +2,10 @@
 
 | Version | Status | Approved on | Author and project owner |
 |---|---|---|---|
-| 11 | Approved | 01/01/2027 | Dhivakar Sathiyamoorthi |
+| 14 | Approved | 01/01/2027 | Dhivakar Sathiyamoorthi |
 
 `CONFIRMED` rows come from the assignment or from a decision of the project owner. `ASSUMED` rows were derived or proposed during the
-analysis and are shown to the project owner at the approval. No blocking question is open. One
-point has to be accepted at the approval: the project owner asked for INR as the default currency, and there is no default instead (Q-016).
+analysis and are shown to the project owner at the approval. No question is open.
 
 ## 1. Source
 
@@ -28,9 +27,10 @@ Copied word for word from the assignment text. Headings and bullet signs are lef
 | S-12 | Extensive use of Cursor AI, ChatGPT for every aspect of the coding assignment is encouraged. |
 | S-13 | Candidate needs to explain what they used it for, what were the issues found, how they corrected it. |
 
-S-12 encourages the use of AI tools and names two examples. It is not a function of the system. This project uses Claude Code.
-S-01, S-02 and S-04 describe the occasion and the setting; no function follows from them. S-01 announces a walkthrough and a design
-pattern round, so the design must record the reasons for its choices.
+S-12 encourages the use of AI tools and names two examples. It is not a function of the system. This project uses
+Claude Code and ChatGPT; `AI_USAGE.md` says for what.
+S-01, S-02 and S-04 describe the occasion and the setting; no function follows from them. Because code and patterns are looked at
+(S-01), the design records the reasons for its choices.
 
 ## 2. Goal and scope
 
@@ -42,7 +42,7 @@ pattern round, so the design must record the reasons for its choices.
 
 | Addition | Requirements | Why it is there |
 |---|---|---|
-| Currency as a setting | BR-013 | The assignment names no currency. The project owner asked for the setting and for INR as the default; there is no default instead, see Q-016 |
+| Currency as a setting | BR-013 | The assignment names no currency. The project owner asked for the setting. It has no default, because a wrong currency cannot be corrected later (Q-016) |
 | Job interval and minimum order age as settings | FR-004 | S-09 can be read in two ways; short values make local tests fast |
 | Limits for orders, pages and sessions as settings | BR-021 | They change without a change of the code |
 | Structured system log with a reference number, job log, retention | NFR-008 to NFR-010, SEC-017 | Failures can be found and explained |
@@ -160,6 +160,7 @@ Each one is read and checked at the start (BR-020). Whole numbers, if nothing el
 | `RequestsPerMinute` | 120 | 1 to 10,000 | SEC-008 |
 | `SignInFailuresPerUserName` | 5 | 1 to 100 | SEC-014 |
 | `SignInFailuresPerSource` | 20 | 1 to 100 | SEC-014 |
+| `SignInsPerUserName`, successful ones | 10 | 1 to 100 | SEC-014 |
 | `SignUpsPerSource` | 10 | 1 to 100 | SEC-014 |
 | `LogRetentionDays` | 30 | 1 to 365 | NFR-010 |
 | Password of the Admin, a secret | none | SEC-011 | SEC-013 |
@@ -191,13 +192,14 @@ business wants a guaranteed time, only the setting changes. While the system is 
 | NFR-002 | One job run moves 10,000 PENDING orders within 60 seconds, measured by a test run | S-03, S-09, Q-010 | SHOULD | ASSUMED |
 | NFR-003 | A saved order is still there after the system restarts, checked by a test | derived from S-05 | MUST | ASSUMED |
 | NFR-004 | With two instances of the system running, at most one job run works at a time and each order moves to PROCESSING exactly once, checked by a test | derived from S-09, Q-009, Q-014 | MUST | ASSUMED |
-| NFR-005 | Every criterion of a MUST requirement and of a `CONFIRMED` security requirement has at least one automated test, except AC-007.1, which a person checks; proved with the traceability report | S-03 | MUST | ASSUMED |
-| NFR-006 | The submission repository holds only the code, the tests, the final approved documents, `README.md`, `AI_USAGE.md`, and the files that Git, the build and a local start need, such as `.gitignore` and settings without secrets. Its files and its whole history hold no earlier drafts, impact pages, workflow records, review reports, paths of a personal computer, credentials, references to an organisation or company e-mail addresses. The author of the commits is Dhivakar Sathiyamoorthi. Checked before each push with a list of the tracked files and a search through the history | decision of the project owner, 01/01/2027 | MUST | CONFIRMED 01/01/2027 |
+| NFR-005 | Every criterion of a MUST requirement and of a `CONFIRMED` security requirement has at least one automated test, except AC-007.1, which a person checks. The proof: section 3 of `TEST_PLAN.md` names the criteria of each case, and `TEST_RESULTS.md` holds the results | S-03 | MUST | ASSUMED |
+| NFR-006 | The submission repository holds only the code, the tests, the final approved documents, `README.md`, `AI_USAGE.md`, the seven supporting documents `SPEC.md`, `SETUP.md`, `DEPENDENCIES.md`, `CONFIGURATION.md`, `API.md`, `TEST_RESULTS.md` and `TROUBLESHOOTING.md`, and the files that Git, the build and a local start need, such as `.gitignore` and settings without secrets. Its files and its whole history hold no earlier drafts, impact pages, workflow records, review reports, paths of a personal computer, credentials, references to an organisation or company e-mail addresses. Meant are private employers and clients; the makers of tools and technologies may be named. The author of the commits is Dhivakar Sathiyamoorthi. Checked before each push with a list of the tracked files and a search through the history | decision of the project owner, 01/01/2027; supporting documents added in version 12 | MUST | CONFIRMED 01/01/2027 |
 | NFR-007 | Each rule for operations at the same moment (BR-003, BR-012, BR-014 to BR-019) has at least one test on the real database, in which the test itself brings about the conflicting moment by controlled steps, so that a few repetitions are enough. For BR-003, BR-012, BR-014 and BR-019 the test also fails when the protection is taken out | S-03, decision of the project owner | MUST | CONFIRMED 01/01/2027 |
 | NFR-008 | Each entry of the system log has separate fields: time in UTC, level, kind of event and reference number. The system makes a new reference number for each request, sends it with every answer and writes it into each log and audit entry of the request; a number sent by the caller is not used. If the system log cannot be written, requests are still answered. Checked by tests that read the entries | decision of the project owner | MUST | CONFIRMED 01/01/2027 |
 | NFR-009 | Each job run has its own reference number and leaves entries in the system log for start and end, with the time it took and the number of moved orders, also if it is 0. A skipped and a failed run leave one entry with the reason. Checked by tests | decision of the project owner, S-09 | MUST | CONFIRMED 01/01/2027 |
 | NFR-010 | Entries of the system log that are older than `LogRetentionDays` (default 30) are deleted by themselves, at each start and then at least every 24 hours. The audit log is not deleted (A-010). Checked by a test with older entries | decision of the project owner; number: A-018 | MUST | CONFIRMED 01/01/2027 |
 | NFR-011 | With `README.md` alone, a person who does not know the project can start the system on a computer with the named tools, sign in as Admin and as a customer, place an order and run all tests. It names the values that must be set before the first start: `CurrencyCode` and the password of the Admin. Checked by following the steps in an empty folder | derived from S-01 and S-03 | MUST | ASSUMED |
+| NFR-012 | In the environment Development, and only there, the system describes its interface in a form that programs can read (OpenAPI) and shows it on a page (Swagger UI): all functions, roles, fields with their rules, answers and codes. The page can send requests with an access token. In every other environment, also if none is named, both addresses are answered like an unknown one. They show no stored data | decision of the project owner, 01/01/2027 | SHOULD | CONFIRMED 01/01/2027 |
 
 ## 8. Security Requirements and Scope Extensions
 
@@ -208,7 +210,7 @@ Implementation is subject to project owner approval.
 
 | ID | Requirement | Scope | Source | Reason | Risk | Impact | Status |
 |---|---|---|---|---|---|---|---|
-| SEC-001 | A user signs in with user name and password and gets a signed access token. Every function except sign-up and sign-in needs a valid one | ADDITION | none, Q-001 | The system must know who asks | Anybody could read and cancel every order | Medium | CONFIRMED 01/01/2027 |
+| SEC-001 | A user signs in with user name and password and gets a signed access token. Every function except sign-up and sign-in needs a valid one. Only in the environment Development the description of the interface is open too (NFR-012) | ADDITION | none, Q-001 | The system must know who asks | Anybody could read and cancel every order | Medium | CONFIRMED 01/01/2027 |
 | SEC-002 | Two roles, Admin and Customer. Only an Admin changes products and moves an order to SHIPPED or DELIVERED | INFERRED | S-05, S-08, S-11 | The source gives customers only some actions | A customer could mark an order as delivered | Small | CONFIRMED 01/01/2027 |
 | SEC-003 | A customer reads, lists and cancels only own orders. An order of somebody else is answered like an unknown one. An Admin reads and lists all orders and cancels none | SAFEGUARD | S-10, S-11, Q-012 | Orders are private to their customer | Order data of others is exposed | Small | CONFIRMED 01/01/2027 |
 | SEC-004 | Requests larger than 256 KB (number: A-008), and input outside the limits of BR-007, BR-009, BR-010 and BR-011, are refused before anything is saved | SAFEGUARD | none, Q-006 | Broken or hostile input | Wrong data, exhausted system | Small | CONFIRMED 01/01/2027 |
@@ -221,8 +223,8 @@ Implementation is subject to project owner approval.
 | SEC-011 | Passwords have 12 to 128 characters and are stored only as a salted, slow hash that is recommended at the time of design, made by a maintained library | SAFEGUARD | none, Q-012 | Stolen data must not reveal passwords | Passwords of customers become known | Small | CONFIRMED 01/01/2027 |
 | SEC-012 | A session ends after `SessionIdleSeconds` without a request (default 5 minutes) and at the latest `SessionMaxSeconds` after signing in (default 60 minutes). A request that is refused by the limit of SEC-008 does not extend the session. An account may have several sessions at the same time. A session stays valid after a restart and on each instance; after a restart with other times, the new times count for it too (A-019) | ADDITION | none, Q-011 | A stolen or forgotten token is useful only for a short time | The system must remember each session | Medium | CONFIRMED 01/01/2027 |
 | SEC-013 | At each start, if no Admin exists and the secret setting holds a password that fits SEC-011, the Admin account is created with the fixed user name `admin`. Nobody can sign up with this name, whether the Admin exists or not. If an Admin exists, nothing changes. Without the setting the system runs without an Admin; a password that does not fit SEC-011 is a wrong setting, and the system does not start (BR-020), also if an Admin exists. There is no default password, and sign-up never creates an Admin | SAFEGUARD | none, Q-012; the name is A-013 | Somebody must be the first Admin | A known default password opens everything | Small | CONFIRMED 01/01/2027 |
-| SEC-014 | Sign-in and sign-up are limited (numbers: A-008, several instances: A-014). The three counts 5, 20 and 10 are the defaults of settings, the times are fixed. A failure is a sign-in that was checked and had a wrong password or an unknown user name; an attempt that is refused without a check does not count. After 5 failures for one user name within 15 minutes, only one attempt every 30 seconds is checked for this name, until 15 minutes pass without a failure or a sign-in succeeds. After 20 failures from one source within 15 minutes, sign-in from this source is refused for 15 minutes; a success does not reset this count. One source may send at most 10 sign-up requests within 15 minutes, refused ones included. No account is blocked | SAFEGUARD | none, Q-006, Q-013 | Passwords must not be guessed at full speed, and accounts not created without end | An account is taken over; the system is flooded | Small to medium | CONFIRMED 01/01/2027 |
-| SEC-015 | A user name has 3 to 50 characters: letters A to Z, digits, dot, hyphen, underscore. It is unique without regard to capital letters. At sign-in, a wrong password and an unknown user name get the same answer | SAFEGUARD | none, Q-012; the characters are A-011 | `sample.user` and `Sample.User` must not be two people; a sign-in must not reveal who has an account | Mistaken identity; lists of users can be collected | Small | CONFIRMED 01/01/2027 |
+| SEC-014 | Sign-in and sign-up are limited (numbers: A-008, several instances: A-014). The counts 5, 20, 10 and 10 are the defaults of settings, the times are fixed. A failure is a sign-in that was checked and had a wrong password or an unknown user name; an attempt that is refused without a check does not count. After 5 failures for one user name within 15 minutes, only one attempt every 30 seconds is checked for this name, until 15 minutes pass without a failure or a sign-in succeeds. After 20 failures from one source within 15 minutes, sign-in from this source is refused for 15 minutes; a success does not reset this count. After 10 successful sign-ins for one user name within 15 minutes, further sign-ins for this name are refused without a check, until the first of them is 15 minutes old; refused attempts do not make this longer, and open sessions go on. One source may send at most 10 sign-up requests within 15 minutes, refused ones included. No account is blocked | SAFEGUARD | none, Q-006, Q-013 | Passwords must not be guessed at full speed, and accounts not created without end | An account is taken over; the system is flooded | Small to medium | CONFIRMED 01/01/2027 |
+| SEC-015 | A user name has 3 to 50 characters: letters A to Z, digits, dot, hyphen, underscore. It is unique without regard to capital letters. At sign-in, a wrong password and an unknown user name get the same answer; the one exception is a user name that has reached its limit for successful sign-ins (SEC-014) | SAFEGUARD | none, Q-012; the characters are A-011 | `sample.user` and `Sample.User` must not be two people; a sign-in must not reveal who has an account | Mistaken identity; lists of users can be collected | Small | CONFIRMED 01/01/2027 |
 | SEC-016 | The role of an account never changes. No function changes a role, and the system uses the stored role, never one that the caller sends. An Admin cannot sign up | ADDITION | none, decision of the project owner of 01/01/2027 (section 14) | A customer must never become an Admin | A customer takes over products and orders | Small | CONFIRMED 01/01/2027 |
 | SEC-017 | No log holds passwords, tokens, secret settings, typed user names, contents of requests or network addresses | SAFEGUARD | none, decision of the project owner of 01/01/2027 (section 14) | Logs are read by more people than the data | Accounts are taken over with data from a log | Small | CONFIRMED 01/01/2027 |
 
@@ -241,6 +243,8 @@ Values of the login:
 - Given customer `[Customer A]` with the right password, when signing in, then an access token is returned.
 - Given a wrong password, when signing in, then it is refused and no token is returned.
 - Given no token, or one with a wrong signature, when any other function is called, then it is refused as not signed in and nothing changes.
+- Given the environment Development, when somebody opens the description of the interface, then it names every function with its role, fields and codes, and every function except sign-up and sign-in still needs a token.
+- Given any other environment, or none, when somebody asks for the description or its page, then the answer is the same as for an unknown address.
 
 ### SEC-002 Roles
 - Given a customer, when the customer moves a PROCESSING order to SHIPPED, then it is refused as not allowed and the order stays PROCESSING.
@@ -330,6 +334,9 @@ Values of the login:
 - Given 19 failures from one source, then a successful sign-in, then one more failure within 15 minutes, when the next sign-in comes from this source, then it is refused.
 - Given `SignInFailuresPerUserName` of 0, 101 or "abc", when the system starts, then it stops with a message that names the setting and the allowed values.
 - Given 10 sign-up requests from one source within 15 minutes, 3 of them refused, when the next one comes from it, then it is refused and no account is created.
+- Given 10 successful sign-ins for one user name within 15 minutes, when sign-in 11 comes, then it is refused without a session, the open sessions still work, and other user names can sign in.
+- Given the same user name, when the first of the 10 is 15 minutes old, then the user is signed in, also if attempts were refused meanwhile.
+- Given wrong passwords or sign-ins that could not be finished, when they are counted, then they never count as successful ones.
 
 ### SEC-015 User names
 - Given the account `sample.user`, when a visitor signs up as `Sample.User`, then it is refused.
@@ -495,7 +502,7 @@ As an Admin, I want to stop the sale of a product, so that nobody orders what is
 | Q-013 | What happens to a customer who tries to use Admin rights? | A: the request is refused, the account stays usable | YES | CONFIRMED |
 | Q-014 | Can the job settings be changed for faster tests, and may runs overlap? | Two settings in seconds, defaults 300 and 0; no overlap | YES | CONFIRMED |
 | Q-015 | What happens if a price changes between looking at a product and ordering it? | The order gets the current price, shown in the answer | YES | CONFIRMED |
-| Q-016 | Which currency is used? | No default: `CurrencyCode` must be set before the first start | NO | ASSUMED |
+| Q-016 | Which currency is used? | No default: `CurrencyCode` must be set before the first start | NO | CONFIRMED 01/01/2027 |
 
 ### Q-001 Must callers sign in, and who may see and do what?
 - **Why it matters**: the source speaks of "customers" but names no login. S-10 says "retrieve all orders": without a rule, every customer sees the orders of all others.
@@ -620,23 +627,23 @@ As an Admin, I want to stop the sale of a product, so that nobody orders what is
 ### Q-016 Which currency is used?
 - **Why it matters**: every price and total is shown in it, and it cannot change once products exist (BR-013). The assignment names none.
 - **Options**: A) INR as the default. B) SGD as the default. C) no default; the setting must be filled in.
-- **Recommended**: C, because the project owner asked for A and declined B, and a rule of the account with which this project is prepared allows only SGD as a default currency.
+- **Recommended**: C. The reason since version 14: a wrong currency cannot be corrected later, so the person who installs the system chooses it on purpose. It replaces the reason that earlier versions gave.
 - **Consequences**: technical: one check at the start. / business: whoever installs the system chooses the currency once; for INR, `CurrencyCode` is set to INR.
-- **Human confirmation**: the project owner decides on it at the approval
-- **Answer**: the project owner asked for INR as the default and declined SGD, 01/01/2027. The request for a default was not followed, for the reason above. C is used until the project owner accepts it or decides otherwise
+- **Human confirmation**: required
+- **Answer**: C, 01/01/2027. The project owner first asked for INR as the default and declined SGD. The result, which the project owner keeps with version 14, is no default: `CurrencyCode` must be set before the first start and cannot change afterwards
 
 ## 11. Assumptions
 
 | ID | Assumption | If it is wrong | Linked question | Status |
 |---|---|---|---|---|
-| A-001 | The assignment names no currency. One currency is used, chosen with `CurrencyCode` before the first start (BR-013), with two decimals, without tax, shipping cost or discount. No conversion and no second currency at the same time. The project owner uses INR | Several currencies at once change totals and the data model | Q-004, Q-016 | ASSUMED |
+| A-001 | The assignment names no currency. One currency is used, chosen with `CurrencyCode` before the first start (BR-013), with two decimals, without tax, shipping cost or discount. No conversion and no second currency at the same time. That there is no default is decided (Q-016) | Several currencies at once change totals and the data model | Q-004, Q-016 | ASSUMED |
 | A-002 | An account holds only user name, stored password and role; no name, address, e-mail or phone number is asked for. A user name can still identify a person: how long accounts are kept needs a PDPA compliance review before real use | More personal data, and the review comes before the design | Q-001 | ASSUMED |
 | A-003 | Times are stored in UTC and shown with their offset; documents use DD/MM/YYYY | Wrong times in reports | none | ASSUMED |
 | A-004 | Orders are kept without a time limit; nothing deletes them. Each order points to a customer account, so how long orders are kept needs a PDPA compliance review before real use | A retention rule is needed | none | ASSUMED |
 | A-005 | An Admin does not cancel orders, because S-11 names only customers | A further rule and tests | Q-003 | ASSUMED |
 | A-006 | If two requests of the Admin change the same price at the same moment, the later one wins | A rule against overwriting is needed | Q-004 | ASSUMED |
 | A-007 | A few sample products are loaded at setup, so that the system can be tried at once | The Admin creates them by hand | Q-004 | ASSUMED |
-| A-008 | The numbers in SEC-004, SEC-008 and SEC-014 are proposals of this analysis: 256 KB, 120 requests, 5 and 20 failures, 30 seconds, 15 minutes, 10 sign-up requests. The project owner accepted the limits, not each number | Only the numbers change | Q-006, Q-013 | ASSUMED |
+| A-008 | The numbers in SEC-004, SEC-008 and SEC-014 are proposals of this analysis: 256 KB, 120 requests, 5 and 20 failures, 30 seconds, 15 minutes, 10 sign-up requests, 10 successful sign-ins. The project owner accepted the limits, not each number | Only the numbers change | Q-006, Q-013 | ASSUMED |
 | A-009 | One Admin account is enough. There is no way to create a second one | A function to create Admins is needed, against SEC-016 | Q-012 | ASSUMED |
 | A-011 | These limits are proposals of this analysis: 1 to 3,600 and 0 to 86,400 seconds for the job settings; length and characters of user names; length of request keys | Only the numbers change | Q-014, Q-005, Q-012 | ASSUMED |
 | A-012 | A source is used only to count attempts, is forgotten at the latest 30 minutes after its last attempt, and is not written to the audit log, because a network address can be personal data | It belongs to the PDPA compliance review | Q-006 | ASSUMED |
@@ -688,8 +695,11 @@ As an Admin, I want to stop the sale of a product, so that nobody orders what is
 | 1 to 4 | 01/01/2027 | Drafts: sign-in with two fixed roles that never change, products, duplicate protection, safeguards, job settings in seconds, missing edge cases | Decisions of the project owner and independent reviews |
 | 5 | 01/01/2027 | Author; currency as a setting (BR-013); `AI_USAGE.md` and content of the submission repository (NFR-006); refused access defined; further refusal criteria | Decisions of the project owner and an independent review |
 | 6 | 01/01/2027 | The currency cannot change once products exist; confirmed rows point to their assumed details; further refusal criteria | An independent review |
-| 7 | 01/01/2027 | Rules and criteria for operations at the same moment (BR-014 to BR-018, NFR-007); refusal of an order when a price has changed (BR-019); check of all settings (BR-020); limits for each instance; the request for INR is stated (Q-016) | Decisions of the project owner and an independent review |
+| 7 | 01/01/2027 | Rules and criteria for operations at the same moment (BR-014 to BR-018, NFR-007); refusal of an order when a price has changed (BR-019); check of all settings (BR-020); limits for each instance; the wish for INR as the default is written down (Q-016) | Decisions of the project owner and an independent review |
 | 8 | 01/01/2027 | A wrong Admin password stops the start; one criterion of SEC-012 and one of SEC-013 made exact | An independent review |
-| 9 | 01/01/2027 | No default currency; `CurrencyCode` must be set before the first start (BR-013, Q-016) | The project owner declined SGD. The request for INR as the default was not followed; the project owner decides at the approval (Q-016) |
+| 9 | 01/01/2027 | No default currency; `CurrencyCode` must be set before the first start (BR-013, Q-016) | The assignment names no currency, and the project owner declined SGD as the default. Q-016 is closed in version 14 |
 | 10 | 01/01/2027 | Limits for orders, pages and sessions as settings (BR-021); structured system log, job log, retention and protection of the logs (NFR-008 to NFR-010, SEC-017); further refusal criteria | Decisions of the project owner and an independent review |
 | 11 | 01/01/2027 | Sign-up and sign-in without an audit entry are refused; sessions after a restart; time of log deletion; content of an order line; start with `README.md` alone (NFR-011); exact totals at the highest limits; risk of the planned time (R-013) | An independent review and a check from the view of each role |
+| 12 | 01/01/2027 | Documentation only: NFR-006 also allows the seven supporting documents `SPEC.md`, `SETUP.md`, `DEPENDENCIES.md`, `CONFIGURATION.md`, `API.md`, `TEST_RESULTS.md` and `TROUBLESHOOTING.md`. No function, rule or acceptance criterion has changed | Decision of the project owner |
+| 13 | 01/01/2027 | Two additions: the description of the interface with Swagger UI, only in the environment Development (NFR-012, exception in SEC-001), and a limit for successful sign-ins of one user name (SEC-014, setting `SignInsPerUserName`) with criteria for both | Decisions of the project owner: a reviewer can try the functions in the browser; somebody with a right password could sign in without a limit |
+| 14 | 01/01/2027 | Q-016 is decided: no default currency. Texts made exact: the AI tools that were used, the place of the proof (NFR-005), which organisations are meant (NFR-006), the one exception of the same answer at sign-in (SEC-015). No function, rule or acceptance criterion has changed | Decision of the project owner |

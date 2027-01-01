@@ -1,0 +1,91 @@
+# The application and its database. Values come from the file .env, see .env.example.
+
+x-postgres: &postgres
+  image: postgres:18.7
+  # Otherwise PostgreSQL writes the values of refused rows into its log, for example user names (SEC-017).
+  command: ["postgres", "-c", "log_error_verbosity=terse", "-c", "log_min_error_statement=panic"]
+
+services:
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${APP_PORT:-8080}:8080"
+    networks: [internal]
+    environment:
+      ConnectionStrings__Database: "Host=db;Database=order_processing;Username=order_app;Password=${DB_PASSWORD:?Set DB_PASSWORD in the file .env, see .env.example}"
+      # Development adds the Swagger page. Every other value, and none, leaves it out.
+      ASPNETCORE_ENVIRONMENT: "${ASPNETCORE_ENVIRONMENT:-Production}"
+      CurrencyCode: "${CurrencyCode:-}"
+      AdminPassword: "${AdminPassword:-}"
+      JobIntervalSeconds: "${JobIntervalSeconds:-}"
+      MinimumOrderAgeSeconds: "${MinimumOrderAgeSeconds:-}"
+      MaxOrderLines: "${MaxOrderLines:-}"
+      MaxLineQuantity: "${MaxLineQuantity:-}"
+      DefaultPageSize: "${DefaultPageSize:-}"
+      MaxPageSize: "${MaxPageSize:-}"
+      SessionIdleSeconds: "${SessionIdleSeconds:-}"
+      SessionMaxSeconds: "${SessionMaxSeconds:-}"
+      RequestsPerMinute: "${RequestsPerMinute:-}"
+      SignInFailuresPerUserName: "${SignInFailuresPerUserName:-}"
+      SignInFailuresPerSource: "${SignInFailuresPerSource:-}"
+      SignInsPerUserName: "${SignInsPerUserName:-}"
+      SignUpsPerSource: "${SignUpsPerSource:-}"
+      LogRetentionDays: "${LogRetentionDays:-}"
+    volumes:
+      - logs:/logs
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    stop_grace_period: 30s
+    restart: on-failure:5
+
+  db:
+    <<: *postgres
+    networks: [internal]
+    environment:
+      POSTGRES_PASSWORD: "${DB_PASSWORD:?Set DB_PASSWORD in the file .env, see .env.example}"
+    volumes:
+      - data:/var/lib/postgresql
+      - ./docker/db:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # Over the network address: during the first setup the database answers only inside the container.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "order_app", "-d", "order_processing"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 30s
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    restart: on-failure:5
+
+  # Only for the automatic tests: docker compose --profile tests up -d --wait test-db
+  test-db:
+    <<: *postgres
+    command: ["postgres", "-c", "log_error_verbosity=terse", "-c", "log_min_error_statement=panic", "-c", "max_connections=400", "-c", "fsync=off"]
+    profiles: [tests]
+    ports:
+      - "127.0.0.1:${TEST_DB_PORT:-5434}:5432"
+    networks: [tests]
+    environment:
+      POSTGRES_PASSWORD: "${DB_PASSWORD:?Set DB_PASSWORD in the file .env, see .env.example}"
+    # No volume: the data is gone with the container.
+    tmpfs:
+      - /var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 30s
+
+networks:
+  internal:
+  tests:
+
+volumes:
+  data:
+  logs:

@@ -1,0 +1,4 @@
+# Invented markers of two tests in one commit. They look like keys and open nothing. Every other finding stays a failure of TC-127.
+cb9f90c197f9ef7b2385b480f77e3649affb06c3:tests/Integration/StartTests.cs:generic-api-key:226
+cb9f90c197f9ef7b2385b480f77e3649affb06c3:tests/Integration/StartTests.cs:generic-api-key:236
+cb9f90c197f9ef7b2385b480f77e3649affb06c3:tests/Unit/StartFailuresTests.cs:generic-api-key:8
