@@ -6,45 +6,68 @@ using OrderProcessing.Platform;
 using OrderProcessing.Tests.Load;
 
 // Measures NFR-001 (TC-075) and NFR-002 (TC-076):  dotnet run --project tests/Load --configuration Release [-- TC-075 | TC-076]
-// The exit code is 0 only if every measured case is within its limit.
+// The exit code is 0 only if at least one case was measured and every measured case is within its limit.
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+var cases = new (string Id, int Limit, Func<Report, CancellationToken, Task<bool>> Measure)[]
+{
+    ("TC-075", 480, SpeedOfTheOperationsAsync), ("TC-076", 420, ManyOrdersInOneRunAsync),
+};
+if (args.Except(cases.Select(one => one.Id)).ToArray() is { Length: > 0 } unknown)
+{
+    Console.Error.WriteLine($"Unknown: {string.Join(", ", unknown)}. Give {string.Join(" or ", cases.Select(one => one.Id))}, or nothing for all.");
+    return 2;
+}
+
 if (typeof(AppSettings).Assembly.GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration != "Release")
 {
     Console.Error.WriteLine("Only a Release build is measured: dotnet run --project tests/Load --configuration Release");
     return 2;
 }
 
+// Ctrl+C and the limit of a case end its waits. So the case removes its container and its process itself before the program ends.
+using var stop = new CancellationTokenSource();
+Console.CancelKeyPress += (_, press) =>
+{
+    press.Cancel = true;
+    stop.Cancel();
+};
+
 var report = new Report();
-var passed = true;
-foreach (var (id, limit, measure) in new (string, int, Func<Report, Task<bool>>)[]
+var results = new List<bool>();
+foreach (var (id, limit, measure) in cases.Where(one => args.Length == 0 || args.Contains(one.Id)))
 {
-    ("TC-075", 480, SpeedOfTheOperationsAsync), ("TC-076", 420, ManyOrdersInOneRunAsync),
-})
-{
-    if (args.Length > 0 && !args.Contains(id))
+    report.Write($"\n## {id}\n");
+    using var end = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+    end.CancelAfter(TimeSpan.FromSeconds(limit));
+    bool isWithin;
+    try
     {
-        continue;
+        isWithin = await measure(report, end.Token);
+    }
+    // Not only OperationCanceledException: Ctrl+C also reaches the application and docker, which then break off on their own.
+    catch (Exception) when (end.IsCancellationRequested)
+    {
+        Console.Error.WriteLine(stop.IsCancellationRequested ? $"{id} was stopped." : $"{id} did not end within {limit} seconds.");
+        return 1;
     }
 
-    report.Write($"\n## {id}\n");
-    var isWithin = await measure(report).WaitAsync(TimeSpan.FromSeconds(limit));
     report.Write($"\n**{id}: {(isWithin ? "passed" : "FAILED")}**");
-    passed &= isWithin;
+    results.Add(isWithin);
 }
 
 Console.WriteLine($"\nSaved in {report.Save()}");
-return passed ? 0 : 1;
+return results.Count > 0 && results.TrueForAll(isWithin => isWithin) ? 0 : 1;
 
-static async Task<bool> SpeedOfTheOperationsAsync(Report report)
+static async Task<bool> SpeedOfTheOperationsAsync(Report report, CancellationToken end)
 {
     const double Limit = 300;
-    await using var database = await PrepareAsync(pendingOrders: 0);
+    await using var database = await PrepareAsync(pendingOrders: 0, end);
     await WriteDatabaseAsync(report, database);
-    await using var application = await ApplicationProcess.StartAsync(database.ConnectionString, requestsPerMinute: 10_000);
+    await using var application = await ApplicationProcess.StartAsync(database.ConnectionString, requestsPerMinute: 10_000, end);
     await application.FirstRunAsync(TimeSpan.FromSeconds(60));
 
     var callers = new Callers(application.Address);
-    await callers.RunAsync(warmUp: TimeSpan.FromSeconds(20), measured: TimeSpan.FromMinutes(2));
+    await callers.RunAsync(warmUp: TimeSpan.FromSeconds(20), measured: TimeSpan.FromMinutes(2), end);
 
     report.Write($"{LoadDatabase.Orders:N0} orders, {Callers.Customers} customers and 1 Admin at once, 20 s to warm up, 120 s measured.\n");
     report.Write("| Operation | n | 50 of 100 | 95 of 100 | 99 of 100 | longest | limit |\n|---|---|---|---|---|---|---|");
@@ -66,15 +89,15 @@ static async Task<bool> SpeedOfTheOperationsAsync(Report report)
     return isWithin && callers.Unexpected.Count == 0;
 }
 
-static async Task<bool> ManyOrdersInOneRunAsync(Report report)
+static async Task<bool> ManyOrdersInOneRunAsync(Report report, CancellationToken end)
 {
     const int Pending = 10_000;
-    await using var database = await PrepareAsync(Pending);
+    await using var database = await PrepareAsync(Pending, end);
     await WriteDatabaseAsync(report, database);
     report.Write("\nOne batch of the job:\n");
     await WritePlanAsync(report, database, Plans.JobBatch);
 
-    await using var application = await ApplicationProcess.StartAsync(database.ConnectionString);
+    await using var application = await ApplicationProcess.StartAsync(database.ConnectionString, requestsPerMinute: null, end);
     var (milliseconds, moved) = await application.FirstRunAsync(TimeSpan.FromSeconds(180));
     var left = (await database.ReadAsync("SELECT count(*) FROM orders WHERE status = 'PENDING'"))[0];
 
@@ -83,12 +106,12 @@ static async Task<bool> ManyOrdersInOneRunAsync(Report report)
 }
 
 // The application itself makes the tables. Then it is stopped, and the data are written directly.
-static async Task<LoadDatabase> PrepareAsync(int pendingOrders)
+static async Task<LoadDatabase> PrepareAsync(int pendingOrders, CancellationToken end)
 {
-    var database = await LoadDatabase.StartAsync();
+    var database = await LoadDatabase.StartAsync(end);
     try
     {
-        await using (var application = await ApplicationProcess.StartAsync(database.ConnectionString))
+        await using (var application = await ApplicationProcess.StartAsync(database.ConnectionString, requestsPerMinute: null, end))
         {
             await application.FirstRunAsync(TimeSpan.FromSeconds(60));
         }

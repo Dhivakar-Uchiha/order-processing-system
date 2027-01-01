@@ -24,17 +24,18 @@ public sealed class Callers(Uri address)
     /// <summary>Answers that nobody expects, with their number, also those while warming up.</summary>
     public IReadOnlyDictionary<string, int> Unexpected => _unexpected;
 
-    public async Task RunAsync(TimeSpan warmUp, TimeSpan measured)
+    public async Task RunAsync(TimeSpan warmUp, TimeSpan measured, CancellationToken stop)
     {
-        using var end = new CancellationTokenSource();
+        using var end = CancellationTokenSource.CreateLinkedTokenSource(stop);
         var work = Enumerable.Range(1, Customers).Select(number => CustomerAsync(number, end.Token)).Append(AdminAsync(end.Token)).ToArray();
         var all = Task.WhenAll(work);
-        await Task.WhenAny(all, Task.Delay(warmUp));
+        await Task.WhenAny(all, Task.Delay(warmUp, stop));
         _measures = true;
-        await Task.WhenAny(all, Task.Delay(measured));
+        await Task.WhenAny(all, Task.Delay(measured, stop));
         _measures = false;
         await end.CancelAsync();
         await all;
+        stop.ThrowIfCancellationRequested();
     }
 
     private async Task CustomerAsync(int number, CancellationToken end)

@@ -17,34 +17,39 @@ public sealed class LoadDatabase : IAsyncDisposable
     private const string Image = "postgres:18.7";
 
     private readonly string _container;
+    private readonly CancellationToken _end;
 
-    private LoadDatabase(string container, string connectionString)
+    private LoadDatabase(string container, string connectionString, CancellationToken end)
     {
         _container = container;
+        _end = end;
         ConnectionString = connectionString;
     }
 
     public string ConnectionString { get; }
 
-    public static async Task<LoadDatabase> StartAsync()
+    /// <param name="end">Ends every wait for the database, but never the removal of the container.</param>
+    public static async Task<LoadDatabase> StartAsync(CancellationToken end)
     {
         var secret = Guid.NewGuid().ToString("N");
         var name = $"order-load-{Guid.NewGuid():N}"[..23];
-        await DockerAsync(
-            "run", "--detach", "--name", name, "--memory", "512m", "--publish", "127.0.0.1::5432",
-            "--env", $"POSTGRES_PASSWORD={secret}", "--env", "POSTGRES_DB=order_processing", Image);
-        var address = (await DockerAsync("port", name, "5432/tcp")).Split('\n')[0].Trim();
-        var database = new LoadDatabase(
-            name,
-            $"Host=127.0.0.1;Port={address[(address.LastIndexOf(':') + 1)..]};Database=order_processing;Username=postgres;Password={secret}");
         try
         {
+            await DockerAsync(
+                end,
+                "run", "--detach", "--name", name, "--memory", "512m", "--publish", "127.0.0.1::5432",
+                "--env", $"POSTGRES_PASSWORD={secret}", "--env", "POSTGRES_DB=order_processing", Image);
+            var address = (await DockerAsync(end, "port", name, "5432/tcp")).Split('\n')[0].Trim();
+            var database = new LoadDatabase(
+                name,
+                $"Host=127.0.0.1;Port={address[(address.LastIndexOf(':') + 1)..]};Database=order_processing;Username=postgres;Password={secret}",
+                end);
             await database.WaitAsync();
             return database;
         }
         catch
         {
-            await database.DisposeAsync();
+            await RemoveAsync(name);
             throw;
         }
     }
@@ -53,7 +58,7 @@ public sealed class LoadDatabase : IAsyncDisposable
     public async Task FillAsync(int pendingOrders)
     {
         using var hasher = new PasswordHasher();
-        var hash = await hasher.HashAsync(Password, CancellationToken.None);
+        var hash = await hasher.HashAsync(Password, _end);
         await ExecuteAsync(
             """
             INSERT INTO accounts (id, user_name, user_name_key, password_hash, role, created_at)
@@ -63,7 +68,8 @@ public sealed class LoadDatabase : IAsyncDisposable
             hash, Customers);
         await ExecuteAsync(
             "INSERT INTO products (id, name, price, is_active, created_at) SELECT uuidv7(), 'Load product ' || n, 10.00 + n, true, now() FROM generate_series(1, 50) n");
-        await AddOrdersAsync(Orders, "(ARRAY['PROCESSING','SHIPPED','DELIVERED','CANCELLED'])[1 + n % 4]", "365 days");
+        // The next order of the same customer comes Customers rows later. So each customer has orders in all four statuses.
+        await AddOrdersAsync(Orders, $"(ARRAY['PROCESSING','SHIPPED','DELIVERED','CANCELLED'])[1 + n / {Customers} % 4]", "365 days");
         if (pendingOrders > 0)
         {
             await AddOrdersAsync(pendingOrders, "'PENDING'", "1 hour");
@@ -78,7 +84,7 @@ public sealed class LoadDatabase : IAsyncDisposable
     {
         await using var connection = await OpenAsync();
         await using var command = CommandFor(connection, sql, values);
-        return await command.ExecuteNonQueryAsync();
+        return await command.ExecuteNonQueryAsync(_end);
     }
 
     /// <summary>The first column of all rows as text.</summary>
@@ -86,12 +92,12 @@ public sealed class LoadDatabase : IAsyncDisposable
     {
         await using var connection = await OpenAsync();
         // What a plan shall show is never kept: a batch of the job would change the data.
-        await using var transaction = await connection.BeginTransactionAsync();
+        await using var transaction = await connection.BeginTransactionAsync(_end);
         await using var command = CommandFor(connection, sql, values);
         command.Transaction = transaction;
-        await using var reader = await command.ExecuteReaderAsync();
+        await using var reader = await command.ExecuteReaderAsync(_end);
         var lines = new List<string>();
-        while (await reader.ReadAsync())
+        while (await reader.ReadAsync(_end))
         {
             lines.Add(Convert.ToString(reader.GetValue(0), System.Globalization.CultureInfo.InvariantCulture) ?? "");
         }
@@ -102,8 +108,11 @@ public sealed class LoadDatabase : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         NpgsqlConnection.ClearAllPools();
-        await DockerAsync("rm", "--force", "--volumes", _container);
+        await RemoveAsync(_container);
     }
+
+    private static async Task RemoveAsync(string container) =>
+        await DockerAsync(CancellationToken.None, "rm", "--force", "--volumes", container);
 
     private Task<int> AddOrdersAsync(int count, string status, string period) => ExecuteAsync(
         $"""
@@ -127,7 +136,7 @@ public sealed class LoadDatabase : IAsyncDisposable
     private async Task<NpgsqlConnection> OpenAsync()
     {
         var connection = new NpgsqlConnection(ConnectionString + ";Command Timeout=180");
-        await connection.OpenAsync();
+        await connection.OpenAsync(_end);
         return connection;
     }
 
@@ -155,12 +164,12 @@ public sealed class LoadDatabase : IAsyncDisposable
             }
             catch (NpgsqlException) when (watch.Elapsed < TimeSpan.FromSeconds(60))
             {
-                await Task.Delay(300);
+                await Task.Delay(300, _end);
             }
         }
     }
 
-    private static async Task<string> DockerAsync(params string[] arguments)
+    private static async Task<string> DockerAsync(CancellationToken end, params string[] arguments)
     {
         var start = new ProcessStartInfo("docker", arguments)
         {
@@ -170,10 +179,20 @@ public sealed class LoadDatabase : IAsyncDisposable
         };
         using var process = Process.Start(start) ?? throw new InvalidOperationException("Docker did not start.");
         var errors = process.StandardError.ReadToEndAsync();
-        var output = await process.StandardOutput.ReadToEndAsync();
-        await process.WaitForExitAsync();
+        var output = process.StandardOutput.ReadToEndAsync();
+        try
+        {
+            await process.WaitForExitAsync(end);
+        }
+        catch (OperationCanceledException)
+        {
+            process.Kill();
+            await process.WaitForExitAsync();
+            throw;
+        }
+
         return process.ExitCode == 0
-            ? output
+            ? await output
             : throw new InvalidOperationException($"docker {arguments[0]} failed: {await errors}");
     }
 }

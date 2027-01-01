@@ -11,9 +11,11 @@ public sealed partial class ApplicationProcess : IAsyncDisposable
     private readonly Process _process;
     private readonly string _logFolder = Directory.CreateTempSubdirectory("order-load-").FullName;
     private readonly TaskCompletionSource<Uri> _address = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly CancellationToken _end;
 
-    private ApplicationProcess(string connectionString, int? requestsPerMinute)
+    private ApplicationProcess(string connectionString, int? requestsPerMinute, CancellationToken end)
     {
+        _end = end;
         var start = new ProcessStartInfo("dotnet", [typeof(AppSettings).Assembly.Location])
         {
             RedirectStandardOutput = true,
@@ -51,12 +53,13 @@ public sealed partial class ApplicationProcess : IAsyncDisposable
 
     public Uri Address => _address.Task.Result;
 
-    public static async Task<ApplicationProcess> StartAsync(string connectionString, int? requestsPerMinute = null)
+    /// <param name="end">Ends every wait for the program.</param>
+    public static async Task<ApplicationProcess> StartAsync(string connectionString, int? requestsPerMinute, CancellationToken end)
     {
-        var application = new ApplicationProcess(connectionString, requestsPerMinute);
+        var application = new ApplicationProcess(connectionString, requestsPerMinute, end);
         try
         {
-            await application._address.Task.WaitAsync(TimeSpan.FromSeconds(60));
+            await application._address.Task.WaitAsync(TimeSpan.FromSeconds(60), end);
             return application;
         }
         catch
@@ -83,7 +86,7 @@ public sealed partial class ApplicationProcess : IAsyncDisposable
                 }
             }
 
-            await Task.Delay(100);
+            await Task.Delay(100, _end);
         }
 
         throw new TimeoutException($"The job did not end within {limit.TotalSeconds} seconds.");
@@ -113,7 +116,7 @@ public sealed partial class ApplicationProcess : IAsyncDisposable
             var text = reader.ReadToEnd();
             foreach (var line in text[..(text.LastIndexOf('\n') + 1)].Split('\n', StringSplitOptions.RemoveEmptyEntries))
             {
-                yield return JsonDocument.Parse(line).RootElement.Clone();
+                yield return JsonElement.Parse(line);
             }
         }
     }
