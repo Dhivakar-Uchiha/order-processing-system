@@ -2,7 +2,7 @@
 
 | Version | Status | Approved on | Author and project owner |
 |---|---|---|---|
-| 1 | Approved | 01/01/2027 | Dhivakar Sathiyamoorthi |
+| 2 | Approved | 01/01/2027 | Dhivakar Sathiyamoorthi |
 
 The database holds the guarantees, the program gives the good messages.
 
@@ -198,6 +198,9 @@ more and then finds the first order. Together with the second look-up before a r
 
 **Deadlock** (40P01): the whole operation is repeated at most 3 times, then 503 `try_again`. **Lock not free after 5 seconds** (55P03) or **command
 ended after 30 seconds**: 503 `try_again` at once. The numbers of A-016 are a constant.
+
+**No answer to the commit** (connection lost, or the 30 seconds end): nobody knows if the transaction was saved, so it is not repeated. What the caller does is in `SOFTWARE_DESIGN.md`,
+"Transactions and concurrency".
 
 ## Migrations
 

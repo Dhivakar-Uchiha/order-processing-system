@@ -2,7 +2,7 @@
 
 | Version | Status | Approved on | Author and project owner |
 |---|---|---|---|
-| 1 | Approved | 01/01/2027 | Dhivakar Sathiyamoorthi |
+| 2 | Approved | 01/01/2027 | Dhivakar Sathiyamoorthi |
 
 Fixed: names of the modules, public methods, statuses, error codes, SQL rules. Free: private methods and the split into files inside a module.
 
@@ -265,7 +265,7 @@ be migrating. All entries of one start share one reference number.
 
 - **503 or 500**, one rule for all functions, the sign-in and the check of a session included. 503 `database_not_available`: no connection to the database. 503 `try_again`:
   a lock, a deadlock or the time of a command (section "Transactions and concurrency"). 500 `unexpected_failure`: every other failure, for example an audit entry that the
-  database refuses. In all cases nothing is saved.
+  database refuses. Nothing is saved, with one exception: the commit gets no answer (section "Transactions and concurrency").
 - Expected refusals are returned as `Refusal`. Exceptions are for the unexpected; the first step of the pipeline catches them, and `JobTimer` and `JobRun` catch those of the job.
 - After 0 changed rows, `CancelOrder` and `ChangeStatus` read the order again to give the right answer: 404 or 409 with the present status.
   If `ChangeStatus` then finds the status that it expected, because the job has just moved the order, it repeats the update once.
@@ -297,7 +297,20 @@ values of database commands stay switched off. If the log files cannot be writte
 | `SessionGate.EnterAsync` | One statement | Condition on both times | 401 if the session has ended; 503 or 500 if the statement failed |
 
 `TransactionRunner` repeats after SQLSTATE 40P01. `CreateOrder` itself repeats once after 23505 on the request key. The work must therefore change nothing
-outside the database. A lock that is not free (55P03) and a command that takes longer than 30 seconds both give 503 `try_again`.
+outside the database. A lock that is not free (55P03) and a command before the commit that takes longer than 30 seconds both give 503 `try_again`.
+
+**The commit gets no answer**, because the connection breaks or the 30 seconds end. PostgreSQL may have saved the operation, and only its answer is lost. The application
+cannot know this. It answers 503 `database_not_available`, never `try_again`, and does **not** repeat the operation by itself, because that could save it twice. The operation
+is complete or not there at all, never half.
+
+| Operation | What the caller does after this 503 |
+|---|---|
+| Order with a request key | Sends the same request with the same key again: 200 with the first order if it was saved, otherwise it is handled as a new one. Never two orders |
+| Order without a key | Looks at the own list first, because a second request would be a second order |
+| Cancel, change of a status or a price, deactivate, reactivate | Reads the record, then decides |
+| Create a product; sign-up | Looks at the list of products; tries to sign in |
+| Sign-in | Signs in again. A session may have been saved, but nobody received its token, so it cannot be used and ends by itself |
+| Batch of the job | Nobody has to act. The run ends with `job_failed`, and the next run takes only what is still PENDING. The number in `job_failed` can be one batch too low |
 
 ## Background jobs
 

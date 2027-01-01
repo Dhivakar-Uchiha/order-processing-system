@@ -2,7 +2,7 @@
 
 | Version | Status | Approved on | Author and project owner |
 |---|---|---|---|
-| 1 | Approved | 01/01/2027 | Dhivakar Sathiyamoorthi |
+| 2 | Approved | 01/01/2027 | Dhivakar Sathiyamoorthi |
 
 The approved values stand in the requirements. This page says how they are kept.
 
@@ -40,7 +40,7 @@ The approved values stand in the requirements. This page says how they are kept.
   |---|---|---|
   | Success | The session is saved | The count of the name starts again; the count of the source stays |
   | Failure | The password was checked and is wrong, or the name is unknown | Counts for both, also if the audit entry cannot be written |
-  | Not checked | The database failed, or the session could not be saved | None. The caller gets 503 if the database is not available or busy, 500 for another failure (BR-016: no session exists) |
+  | Not checked | The database failed, or the session could not be saved | None. The caller gets 503 if the database is not available or busy, 500 for another failure (BR-016: no session exists). Only if the commit gets no answer, a session may exist; nobody received its token (`SOFTWARE_DESIGN.md`, "Transactions and concurrency") |
 
   Checks that are still running take a free place, so many requests at the same moment cannot all pass. If only running checks fill the places, a
   further attempt gets 429 with 1 second to wait, but **no limit begins**: only real failures start one. This short wait is an **addition** to SEC-014, which speaks only
