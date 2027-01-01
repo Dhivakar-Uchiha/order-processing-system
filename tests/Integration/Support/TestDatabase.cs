@@ -36,7 +36,8 @@ public sealed class TestDatabase : IAsyncDisposable
         Assert.True(connection.PostgreSqlVersion.Major == 18, $"PostgreSQL 18 is needed, but this is {connection.PostgreSqlVersion}.");
         await using var command = new NpgsqlCommand($"CREATE DATABASE {name}", connection);
         await command.ExecuteNonQueryAsync();
-        return new TestDatabase(name, new NpgsqlConnectionStringBuilder(server) { Database = name }.ConnectionString);
+        // The application gets a pool, as in production: some failures exist only with connections that are used again.
+        return new TestDatabase(name, new NpgsqlConnectionStringBuilder(server) { Database = name, Pooling = true }.ConnectionString);
     }
 
     public static string ServerConnectionString()
