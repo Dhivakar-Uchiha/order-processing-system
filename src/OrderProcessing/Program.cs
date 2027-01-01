@@ -80,8 +80,17 @@ builder.Services.AddHostedService<JobTimer>();
 // Start
 builder.Services.AddScoped<SystemSetup>();
 builder.Services.AddAccess();
+if (builder.Environment.IsDevelopment())
+{
+    builder.Services.AddInterfaceDescription(settings);
+}
 
 await using var app = builder.Build();
+if (app.Environment.IsDevelopment())
+{
+    app.UseInterfaceDescription();
+}
+
 app.UseRequestPipeline();
 app.MapAccounts();
 app.MapProducts();

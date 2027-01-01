@@ -26,6 +26,8 @@ public static class Roles
         }),
     };
 
+    public static IReadOnlyCollection<string> Names => Table.Keys;
+
     public static bool Has(string? role, string permission) =>
         role is not null && Table.TryGetValue(role, out var found) && found.Permissions.Contains(permission);
 

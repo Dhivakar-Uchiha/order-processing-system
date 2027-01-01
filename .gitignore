@@ -4,6 +4,7 @@ obj/
 .vscode/
 .idea/
 *.user
+launchSettings.json
 .env
 logs/
 TestResults/

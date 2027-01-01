@@ -29,7 +29,18 @@ public static class OrderEndpoints
             return result.Refusal is not null
                 ? Answers.Refused(result.Refusal)
                 : Answers.Json(result.Value.Order, result.Value.IsNew ? StatusCodes.Status201Created : StatusCodes.Status200OK);
-        }).RequireAuthorization(Permissions.OrdersPlace);
+        }).RequireAuthorization(Permissions.OrdersPlace).Describe(
+            new FunctionDescription("Place an order. 200 instead of 201: this request key was used before, and the answer is its first order", typeof(OrderView))
+            {
+                Body = typeof(NewOrder.Body),
+                Statuses = [StatusCodes.Status201Created, StatusCodes.Status200OK],
+                Parameters = [NewOrder.RequestKeyHeader],
+                Refusals =
+                [
+                    Refusal.InvalidInput(), Refusal.UnknownProduct([]), Refusal.PriceChanged([]), Refusal.ProductNotActive([]),
+                    Refusal.RequestKeyReused,
+                ],
+            });
 
         app.MapGet("/api/orders/{id}", async (string id, OrderQueries queries, RequestInfo request, CancellationToken ct) =>
         {
@@ -37,7 +48,8 @@ public static class OrderEndpoints
             return orderId.Refusal is not null
                 ? Answers.Refused(orderId.Refusal)
                 : Answers.From(await queries.GetAsync(orderId.Value, request.OwnerFilter, ct));
-        }).RequireAuthorization(Permissions.OrdersRead);
+        }).RequireAuthorization(Permissions.OrdersRead).Describe(
+            new FunctionDescription("Read an order with its lines. A customer reads only own orders", typeof(OrderView)) { Refusals = [Refusal.NotFound] });
 
         app.MapGet("/api/orders", async (
             HttpRequest http, RequestReader reader, OrderQueries queries, RequestInfo request, CancellationToken ct) =>
@@ -54,7 +66,12 @@ public static class OrderEndpoints
             return errors.Count > 0
                 ? Answers.Refused(Refusal.InvalidInput(errors))
                 : Answers.Json(await queries.ListAsync(request.OwnerFilter, status, page, ct));
-        }).RequireAuthorization(Permissions.OrdersRead);
+        }).RequireAuthorization(Permissions.OrdersRead).Describe(
+            new FunctionDescription("List orders, the newest first. A customer sees only own orders", typeof(PageView<OrderSummary>))
+            {
+                Parameters = ["status", "page", "pageSize"],
+                Refusals = [Refusal.InvalidInput()],
+            });
 
         app.MapPost("/api/orders/{id}/cancel", async (
             string id, CancelOrder cancelOrder, RequestInfo request, CancellationToken ct) =>
@@ -63,7 +80,11 @@ public static class OrderEndpoints
             return orderId.Refusal is not null
                 ? Answers.Refused(orderId.Refusal)
                 : Answers.From(await cancelOrder.RunAsync(request.SignedInAccountId, orderId.Value, ct));
-        }).RequireAuthorization(Permissions.OrdersCancel);
+        }).RequireAuthorization(Permissions.OrdersCancel).Describe(
+            new FunctionDescription("Cancel an own order while it is PENDING", typeof(OrderView))
+            {
+                Refusals = [Refusal.NotFound, Refusal.WrongStatus(OrderStatuses.NameOf(OrderStatus.Processing))],
+            });
 
         app.MapPut("/api/orders/{id}/status", async (
             string id, HttpRequest http, ChangeStatus changeStatus, RequestInfo request, CancellationToken ct) =>
@@ -83,6 +104,14 @@ public static class OrderEndpoints
             return OrderStatus.FromName(body.Value.Status) is { } target
                 ? Answers.From(await changeStatus.RunAsync(request.SignedInAccountId, orderId.Value, target, ct))
                 : Answers.Refused(Refusal.InvalidInput(new FieldError("status", ChangeStatus.AllowedTargets)));
-        }).RequireAuthorization(Permissions.OrdersMove);
+        }).RequireAuthorization(Permissions.OrdersMove).Describe(
+            new FunctionDescription("Ship an order that is PROCESSING, or deliver one that is SHIPPED", typeof(OrderView))
+            {
+                Body = typeof(StatusBody),
+                Refusals =
+                [
+                    Refusal.InvalidInput(), Refusal.NotFound, Refusal.WrongStatus(OrderStatuses.NameOf(OrderStatus.Pending)),
+                ],
+            });
     }
 }

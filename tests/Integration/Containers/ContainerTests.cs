@@ -40,10 +40,17 @@ public sealed partial class ContainerTests
         await CheckPortsAsync(compose);
         await CheckDatabaseAccountsAsync(compose);
 
+        // TC-133 c): the delivered container has no description of the interface, and gets it only by the setting.
+        (await customer.GetAsync("/swagger/index.html")).IsRefused(404, "not_found");
+        (await compose.Visitor.GetAsync("/openapi/v1.json")).IsRefused(401, "not_signed_in");
+
         // The second start, with the same volumes and another interval.
         (await compose.RunAsync("down")).IsOk();
         compose.Settings["JobIntervalSeconds"] = "5";
+        compose.Settings["ASPNETCORE_ENVIRONMENT"] = "Development";
         await compose.UpAsync();
+        Assert.Equal(200, (int)(await compose.Http.GetAsync("/swagger/index.html")).StatusCode);
+        (await compose.Visitor.GetAsync("/openapi/v1.json")).IsOk();
         customer = await compose.Visitor.SignInAsync("sample.user");
         await TestApp.UntilAsync(
             async () => await StatusAsync(customer, first) == "PROCESSING" && await StatusAsync(customer, second) == "PROCESSING",

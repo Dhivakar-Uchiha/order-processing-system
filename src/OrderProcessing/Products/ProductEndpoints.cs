@@ -18,7 +18,12 @@ public static class ProductEndpoints
             return errors.Count > 0
                 ? Answers.Refused(Refusal.InvalidInput(errors))
                 : Answers.Json(await catalog.ListAsync(withInactive: request.SeesAllRecords, page, ct));
-        }).RequireAuthorization(Permissions.ProductsRead);
+        }).RequireAuthorization(Permissions.ProductsRead).Describe(
+            new FunctionDescription("List the products. Customers see the active ones, the Admin sees all", typeof(PageView<ProductView>))
+            {
+                Parameters = ["page", "pageSize"],
+                Refusals = [Refusal.InvalidInput()],
+            });
 
         app.MapPost("/api/products", async (HttpRequest http, ProductCatalog catalog, CancellationToken ct) =>
         {
@@ -35,7 +40,12 @@ public static class ProductEndpoints
                 ? Answers.Refused(Refusal.InvalidInput(errors))
                 : Answers.From(
                     await catalog.CreateAsync(body.Value.Name!, body.Value.Price!.Value, ct), StatusCodes.Status201Created);
-        }).RequireAuthorization(Permissions.ProductsManage);
+        }).RequireAuthorization(Permissions.ProductsManage).Describe(new FunctionDescription("Create a product", typeof(ProductView))
+        {
+            Body = typeof(NewProductBody),
+            Statuses = [StatusCodes.Status201Created],
+            Refusals = [Refusal.InvalidInput()],
+        });
 
         app.MapPut("/api/products/{id}/price", async (string id, HttpRequest http, ProductCatalog catalog, CancellationToken ct) =>
         {
@@ -56,13 +66,20 @@ public static class ProductEndpoints
             return errors.Count > 0
                 ? Answers.Refused(Refusal.InvalidInput(errors))
                 : Answers.From(await catalog.ChangePriceAsync(productId.Value, body.Value.Price!.Value, ct));
-        }).RequireAuthorization(Permissions.ProductsManage);
+        }).RequireAuthorization(Permissions.ProductsManage).Describe(
+            new FunctionDescription("Change the price of a product. Saved orders keep their price", typeof(ProductView))
+            {
+                Body = typeof(PriceBody),
+                Refusals = [Refusal.InvalidInput(), Refusal.NotFound],
+            });
 
         app.MapPost("/api/products/{id}/deactivate", (string id, ProductCatalog catalog, CancellationToken ct) =>
-            SetActiveAsync(id, isActive: false, catalog, ct)).RequireAuthorization(Permissions.ProductsManage);
+            SetActiveAsync(id, isActive: false, catalog, ct)).RequireAuthorization(Permissions.ProductsManage).Describe(
+            new FunctionDescription("Deactivate a product, so that it can no longer be ordered", typeof(ProductView)) { Refusals = [Refusal.NotFound] });
 
         app.MapPost("/api/products/{id}/reactivate", (string id, ProductCatalog catalog, CancellationToken ct) =>
-            SetActiveAsync(id, isActive: true, catalog, ct)).RequireAuthorization(Permissions.ProductsManage);
+            SetActiveAsync(id, isActive: true, catalog, ct)).RequireAuthorization(Permissions.ProductsManage).Describe(
+            new FunctionDescription("Reactivate a product", typeof(ProductView)) { Refusals = [Refusal.NotFound] });
     }
 
     private static async Task<IResult> SetActiveAsync(string id, bool isActive, ProductCatalog catalog, CancellationToken ct)
