@@ -2,7 +2,7 @@
 
 | Version | Status | Approved on | Author and project owner |
 |---|---|---|---|
-| 3 | Approved | 01/01/2027 | Dhivakar Sathiyamoorthi |
+| 4 | Approved | 01/01/2027 | Dhivakar Sathiyamoorthi |
 
 Fixed: names of the modules, public methods, statuses, error codes, SQL rules. Free: private methods and the split into files inside a module.
 
@@ -26,7 +26,7 @@ Dockerfile  compose.yaml  .env.example  .gitattributes  global.json  Directory.P
 ```
 
 One database context, `AppDbContext`, in `Platform/Database/`. It names no table: each module has a mapping class for its own tables, which the context
-finds by itself, and uses `db.Set<Order>()`. The test of the module rules reads the source files: the types and table names of `Orders/` are used only
+finds by itself, and uses `db.Set<Order>()`. The test of the module rules reads the compiled code, and the source files for what the compiler leaves out: the types and table names of `Orders/` are used only
 in `Orders/`, and so on, and nobody uses `Start/`. Two exceptions, both named in the test: the generated migrations, and the mapping classes, which name the
 type of another module only to declare a foreign key. Three things that cross a border have one fixed way:
 
@@ -64,7 +64,7 @@ writing migrations, not part of the running application: `Microsoft.EntityFramew
 | `CancelOrder` | class | FR-006 | `RunAsync(customerId, orderId, ct)`: order or refusal | Endpoint |
 | `ChangeStatus` | class | FR-003 | `RunAsync(accountId, orderId, target, ct)`: order or refusal | Endpoint |
 | `OrderQueries` | class | FR-002, FR-005 | `GetAsync(orderId, owner, ct)`; `ListAsync(owner, status, page, ct)` with page and size in one `PageRequest`; `owner` is empty for an Admin. Gets the names of the products from `ProductCatalog` | Endpoints |
-| `OrderStatus` | enum with a static table | Legal moves | `Before(target)`: the status that is expected, or none | `ChangeStatus`, tests |
+| `OrderStatus` | enum with a static table | The names, and the two moves that an Admin makes. The cancellation and the job each hold their one move in the condition of their own statement | `Before(target)`: the status that is expected, or none | `ChangeStatus`, tests |
 | `PendingOrdersJob` | class | Lock and claim, then one run | `TryStartAsync(knownStart, ct)`: a started `JobRun` with its `startedAt`, or skipped with a reason and the stored start. `knownStart` is explained in "Background jobs". Closes the connection itself unless it returns a started run | `JobTimer`, tests |
 | `JobRun` | class | Moves the orders and owns the connection with the lock | `RunAsync(ct)`: number of moved orders. Never throws; closes the connection in every case | `JobTimer`, tests |
 | `JobTimer` | background service | Waits for the due time, starts a run, calculates the next due time | none | Host |
@@ -85,7 +85,8 @@ See `DATABASE_DESIGN.md`: tables, constraints, indexes, statements and migration
 ## API contracts
 
 JSON with names in camelCase. Unknown fields and fields that appear twice are refused. Prices are numbers with two decimals. Times are ISO 8601 in
-UTC. Every answer with a price or a total, refusals included, also has the `currency` (BR-013). Every answer has the header `X-Reference-Number`. The token is sent as `Authorization: Bearer`.
+UTC. Every answer with a price or a total, refusals included, also has the `currency` (BR-013). Every answer of the application has the header `X-Reference-Number`; only a request that the web server
+cannot read as HTTP is refused by the server itself, without this header and without the common form. The token is sent as `Authorization: Bearer`.
 
 | Function | Request | Answer |
 |---|---|---|
@@ -95,7 +96,7 @@ UTC. Every answer with a price or a total, refusals included, also has the `curr
 | `POST /api/products` | `name` 1 to 100, `price` 0.01 to 99,999.99 | The product |
 | `PUT /api/products/{id}/price` | `price` | The product |
 | `POST /api/products/{id}/deactivate`, `/reactivate` | nothing | The product |
-| `POST /api/orders` | `lines`: `productId`, `quantity`, `expectedPrice`. Header `Idempotency-Key`, 1 to 100 characters, may be missing | The order |
+| `POST /api/orders` | `lines`: `productId`, `quantity`, `expectedPrice`. Header `Idempotency-Key`, 1 to 100 characters, may be missing | The order. 201 has the header `Location: /api/orders/{id}`; the 200 of a repeated request has none |
 | `GET /api/orders/{id}` | nothing | The order |
 | `GET /api/orders` | `status`, `page`, `pageSize`, each may be missing | `items` without lines, `page`, `pageSize`, `total` |
 | `POST /api/orders/{id}/cancel` | nothing | The order |
@@ -111,6 +112,11 @@ The order:
 ```
 
 An Admin also gets `customerId`, in the order and in the list. The lines keep the order in which they were sent.
+
+A new product gets 201 without `Location`, because no function reads one single product.
+
+**Lists**: the total number and the page are read one after the other, by two queries. If orders or products change at that moment, the two can differ: for example the job moves the last
+PENDING order between them, and the answer shows the total 1 with an empty page. The next request shows the new state.
 
 `endsAt` of a sign-in is the **latest end of the session**: sign-in plus `SessionMaxSeconds`. It ends earlier after `idleSeconds` without a request. The
 own end of the token, 8 hours, is not shown, because it does not decide.
@@ -128,11 +134,12 @@ own end of the token, 8 hours, is not shown, because it does not decide.
 | Missing field | Each field is read as "may be missing" and then checked, so a missing price never becomes 0 | 400 `invalid_input` |
 | Text that the database cannot hold, such as the character U+0000 | Refused | 400 `invalid_input` |
 | `Idempotency-Key` | Empty, longer than 100 characters or sent twice | 400 `invalid_input` |
-| Address or method that does not exist | One catch-all function (`{*path}`, so that it also takes addresses with a dot) for signed-in users | 401 without a session, else 404 `not_found` |
+| Address or method that does not exist | One catch-all function (`{*path}`, so that it also takes addresses with a dot) for signed-in users | 401 without a session, else 404 `not_found`. A wrong method for a known address gets 404 too, not 405, and `HEAD` is not supported |
 
 A sign-up is counted (`TrySignUp`) before its body is read, because refused ones count too (SEC-014).
 
-A refusal for wrong input names every field that failed a check. Only an order with more than 500 lines gets one error for `lines`, because thousands of errors would fill the
+A refusal for wrong input names every field that failed a check. A body that cannot be read names only the first problem, for example a wrong type or an unknown field, because the
+reading stops there. An order with more than 500 lines gets one error for `lines`, because thousands of errors would fill the
 memory. A refusal never repeats the value that was sent:
 
 ```json
@@ -165,7 +172,7 @@ replaced by this form, and the reason why a token was refused is not sent (`Incl
 
 | Rule | Requirement | Enforced in (type, method or constraint) | Refusal |
 |---|---|---|---|
-| Legal moves only | BR-001, BR-002 | `OrderStatus.Before`; conditional update; check of the column | 400 or 409 |
+| Legal moves only | BR-001, BR-002 | Admin: `OrderStatus.Before`. All four moves: the condition of the update. Check of the column | 400 or 409 |
 | Cancel only while PENDING | FR-006, BR-003 | Conditional update in `CancelOrder` | 409 `wrong_status` |
 | Prices and active state of one moment | BR-005, BR-008, BR-014 | `ProductCatalog.LockForOrderAsync` | 409 |
 | Expected price is only compared | BR-019 | `CreateOrder`; the unit price is taken from the locked row | 409 `price_changed` |
@@ -196,7 +203,7 @@ sequenceDiagram
   participant M as Admin
   A->>D: key K1? none
   A->>D: lock product, price 10.50
-  M->>D: price 12.00 (waits for the first request)
+  M->>D: price 12.00 (waits for the first request, later orders wait behind it)
   B->>D: key K1? none, the first one is not saved yet
   A->>D: save order, COMMIT
   A-->>A: 201
@@ -212,7 +219,7 @@ If nobody changes the product, both reach step 8. The second one hits the unique
 ## Patterns
 
 See `PATTERN_DECISIONS.md`: used are dependency injection, one class for each use case, result instead of exception, transition table, background worker,
-idempotency key and conditional update. Rejected are repository, own unit of work, mediator, state classes and others.
+idempotency key, conditional update, and a row lock with a fair queue. Rejected are repository, own unit of work, mediator, state classes and others.
 
 ## Login and access
 
@@ -293,15 +300,15 @@ values of database commands stay switched off. If the log files cannot be writte
 
 | Operation | Transaction boundary and isolation | Protection | What the loser sees |
 |---|---|---|---|
-| `CreateOrder` | One, READ COMMITTED | `FOR SHARE`, unique key | 409, the first order, or 503 |
+| `CreateOrder` | One, READ COMMITTED | Queue locks (shared), then `FOR SHARE`; unique key | 409, the first order, or 503 |
 | `CancelOrder`, `ChangeStatus` | One, READ COMMITTED | Conditional update, number of rows | 409 with the present status |
 | `JobRun` | One for each batch, on the connection that holds the job lock | Job lock, conditional statement | Skipped run |
-| `ProductCatalog` changes | One, READ COMMITTED | `FOR UPDATE`, one column | Waits, then succeeds |
+| `ProductCatalog` changes | One, READ COMMITTED | Queue lock (exclusive), then `FOR UPDATE`; one column | Waits only for orders that were being saved when it asked, then succeeds. 503 `try_again` if one lock takes more than 5 seconds or the command more than 30 |
 | Sign-up | One, READ COMMITTED | Unique name | 409 |
 | `SessionGate.EnterAsync` | One statement | Condition on both times | 401 if the session has ended; 503 or 500 if the statement failed |
 
 `TransactionRunner` repeats after SQLSTATE 40P01. `CreateOrder` itself repeats once after 23505 on the request key. The work must therefore change nothing
-outside the database. A lock that is not free (55P03) and a command before the commit that takes longer than 30 seconds both give 503 `try_again`.
+outside the database. The row lock is the guarantee, the queue lock only keeps the queue fair (`DATABASE_DESIGN.md`, "Transactions"). A lock that is not free (55P03) and a command before the commit that takes longer than 30 seconds both give 503 `try_again`.
 
 **The commit gets no answer**, because the connection breaks or the 30 seconds end. PostgreSQL may have saved the operation, and only its answer is lost. The application
 cannot know this. It answers 503 `database_not_available`, never `try_again`, and does **not** repeat the operation by itself, because that could save it twice. The operation
@@ -364,10 +371,13 @@ Limit: an order that was placed before the clock was set back has a time in the 
 
 **The run.** The latest time of creation is fixed as `startedAt` minus `MinimumOrderAgeSeconds`, so the run ends. Lock, claim and batches use one connection that belongs
 to this run alone and is opened **without the pool** (`Pooling=false`). A connection of the pool would stay open after a failure and keep the lock. So the lock is
-free after success, failure, a refused claim, a stop and a crash. `JobTimer` catches a failure of `TryStartAsync`, `JobRun` catches its own.
+free after success, failure, a refused claim, a stop and a crash. An instance that is frozen but not ended keeps it (`INFRASTRUCTURE_DESIGN.md`, "Failure and recovery"). `JobTimer` catches a failure of `TryStartAsync`, `JobRun` catches its own.
 
 **When the application stops**, the run is told at once, finishes the batch it is in and takes no further one. `JobTimer` waits for that. The web server and the job are told at the same
-moment and share 20 seconds (`ServicesStopConcurrently`), so an open request cannot use up the time of the job; the container gets 30. A batch that is cut off is rolled back. A run that stops early writes `job_failed` with the reason "application stops"; the rest waits for the next run.
+moment and share 20 seconds (`ServicesStopConcurrently`), so an open request cannot use up the time of the job; the container gets 30. A batch that is cut off is rolled back. A run that stops early writes `job_failed` with the reason "application stops"; the rest waits for the next run. This entry has the level Error although nothing is wrong.
+
+**A held order stops the run.** If something outside the application holds the row of a due order for more than 5 seconds, the batch fails, and the run ends with `job_failed` and the
+reason `try_again`. Each later run ends in the same way while the row is held. Nothing is lost, and the next run after that takes the rest (D-002).
 
 **The number in `job_failed`** counts the orders of the batches that were saved before the failure. They stay in PROCESSING, so the entry must show them. If the
 run never started, the number is 0.
@@ -381,7 +391,7 @@ run never started, the number is 0.
   the order is forced, and the application has no code only for tests.
 - **Forced deadlock** (AC-001.20) and a failing audit entry: a command interceptor of EF Core that only the tests register, or a trigger that only the test creates.
 - **Two instances**: the application is started twice in the test with the same database.
-- **Protection removed** (NFR-007): the verifier takes the protection out in a copy and sees the test fail.
+- **Protection removed** (NFR-007): the protection is taken out in a copy, and the test must then fail (`TEST_PLAN.md`, section 4).
 - Test data come from small builder methods with invented values, never from real persons.
 
 ### How speed is measured
@@ -394,11 +404,12 @@ run never started, the number is 0.
 | Result | 95 of 100 within 300 ms, **for each of the four operations**, and no unexpected answer | Within 60 seconds, 10,000 moved |
 | Settings | Only `RequestsPerMinute` is raised, to 10,000 | Defaults |
 
-`EXPLAIN (ANALYZE, BUFFERS)` of the list queries, their counts and one job batch is saved with the result. An index that no plan uses is removed.
+`EXPLAIN (ANALYZE, BUFFERS)` of the list queries, their counts and one job batch is saved with the result. An index that no plan uses is removed. One exception:
+`(name, id)` of `products` stays although the trial did not use it, because the trial had only few products.
 
-### Test scenarios from the design audit
+### Test scenarios beyond the usual cases
 
-They go into the test plan, which gives them their numbers. Requirements stay the source; these are the cases that a normal test would miss.
+They are in the test plan with their numbers. Requirements stay the source; these are the cases that a normal test would miss.
 
 | Scenario | Expected | Requirement |
 |---|---|---|

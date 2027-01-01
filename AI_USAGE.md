@@ -2,8 +2,13 @@
 
 The assignment encourages the use of AI tools. This file says what AI did, which issues were found, how they were corrected, and how the result was checked.
 
-**Tool**: [Claude Code](https://claude.com/claude-code) by Anthropic with the model Claude Opus 5.6, in the terminal. AI wrote the documents, the code and the tests.
-Commits with AI work carry the line `Co-Authored-By: Claude Opus 5.6`.
+| Tool | What it was used for |
+|---|---|
+| [Claude Code](https://claude.com/claude-code) by Anthropic, model Claude Opus 5.6, in the terminal | Wrote the documents, the code and the tests, ran them, corrected them, and did one of the two final reviews |
+| ChatGPT by OpenAI | Helped the project owner to clarify the assignment, to write the instructions for Claude Code and to plan the tests. At the end it reviewed the finished repository twice by reading it. It did not run the application and did not change a file |
+
+The project owner guided the work with written instructions: questions first, then requirements, design and test plan, each with an approval, and only then the code. The first 37 commits
+carry a line that names Claude as co-author. The later ones do not, although they contain AI work in the same way.
 
 **Who decided**: the project owner, Dhivakar Sathiyamoorthi, made the business decisions and approved the requirements, the design and the test plan before the code was written.
 [DECISIONS.md](docs/design/DECISIONS.md) names for each decision if it came from the owner or was recommended by AI and accepted.
@@ -14,8 +19,8 @@ Commits with AI work carry the line `Co-Authored-By: Claude Opus 5.6`.
 |---|---|
 | Use | AI turned the assignment into numbered requirements with acceptance criteria, asked questions, and marked every assumption |
 | Issues | The first drafts left cases open: operations at the same moment, a price that changes while a customer orders, a currency that nobody had chosen, and what happens if the audit log cannot be written |
-| Correction | 11 versions before the code was written, after decisions of the owner and independent reviews. Example: the owner declined the default currency SGD, so the currency is now a setting without a default |
-| Check | Section 14 of [BUSINESS_REQUIREMENTS.md](docs/requirements/BUSINESS_REQUIREMENTS.md) lists each version and its reason. The owner approved version 11, and later asked for version 12 (more documents) and version 13 (Swagger page in Development, limit for successful sign-ins) |
+| Correction | 11 versions before the code was written, after decisions of the owner and independent reviews. Example: AI proposed the default currency SGD, although the assignment names none. The owner declined it and asked for INR. AI did not put that in either and left the setting without a default. The project keeps this, because a wrong currency cannot be corrected later |
+| Check | Section 14 of [BUSINESS_REQUIREMENTS.md](docs/requirements/BUSINESS_REQUIREMENTS.md) lists each version and its reason. The owner approved version 11, and later asked for version 12 (more documents), version 13 (Swagger page in Development, limit for successful sign-ins) and version 14 (corrections after the final reviews) |
 
 ## Design
 
@@ -30,7 +35,7 @@ Commits with AI work carry the line `Co-Authored-By: Claude Opus 5.6`.
 
 | | |
 |---|---|
-| Use | AI derived 130 cases from the 166 criteria, and later three more for five new criteria, with the expected values written by hand from the requirements |
+| Use | AI derived 130 cases from the 166 criteria, and later three more for five new criteria, with the expected values taken from the requirements and not from the code |
 | Issue | A test of two operations at the same moment can pass by luck and prove nothing |
 | Correction | Each race is forced with a real lock, and the plan names the protections that must be taken out to show that the test then fails |
 | Check | Approval by the owner. A script compared criteria, cases and real results |
@@ -41,7 +46,7 @@ AI wrote the application first. Then four AI agents wrote the tests at the same 
 
 | Issue that was found | How | Correction |
 |---|---|---|
-| Two indirect packages had known vulnerabilities of high severity | The package audit stopped the build | Patched versions are fixed in `Directory.Packages.props`. The warning was not switched off |
+| Two indirect packages had known vulnerabilities of high severity | The package audit stopped the build | Patched versions are fixed in `Directory.Packages.props`. The check stays on; since the final reviews a finding is a visible warning and no longer stops the build |
 | Entity Framework added an index that the design leaves out on purpose | The generated SQL was compared with the design | The rule that adds it was removed and the migration was made again |
 | The order module used a class of the product module | Check of the rules between the modules | The rule for prices moved to the shared part. A test now checks these rules |
 | A caller who sent too much got a broken connection and not the answer 413 | TC-095 | The application reads the rest, up to 2 MB, and then answers |
@@ -61,6 +66,18 @@ Two new agents that knew only the repository read the code: one for correctness,
 
 Each of them has a test.
 
+**Before the delivery** the finished repository was reviewed twice more as a whole, once by new agents of Claude Code and once by ChatGPT, and ChatGPT also read all source files again. Claude Code checked each finding in the code, and
+by a trial where one was possible. False ones were rejected. The most important confirmed ones:
+
+| Finding | Severity | Correction |
+|---|---|---|
+| Under a steady stream of orders for one product, a price change could wait until it was refused after 30 seconds | medium | A fair queue before the row lock (D-002) |
+| The check of the borders between the modules did not see most forbidden uses | low | It now reads the compiled code |
+| The load program ended with success although it had measured nothing, and could leave its database behind | low | Both corrected |
+| A slow check of a session counted in the next minute | low | It belongs to the minute in which the request came in |
+| A caller with many IPv6 addresses got round the limit for a source | low | The whole network counts as one source |
+| The steps of the README could fail when they were repeated or when the job was faster | low | New steps, tried in both shells |
+
 ## Tests that were wrong
 
 AI also made mistakes in the tests. They matter most, because a wrong test says "passed":
@@ -70,17 +87,19 @@ AI also made mistakes in the tests. They matter most, because a wrong test says 
 - TC-070 accepted an answer after 4.9 seconds although the plan says 5. It is now exact.
 - Three cases (TC-088, TC-093, TC-129) stayed green although one protection was taken out, because a second one stood behind it. A first attempt for TC-088, a token signed with HS384, proved nothing either. All three are now strict enough to notice the loss of the single protection.
 - The tests of the Swagger page read only its description. A look at the page in a real browser showed an empty group of functions at the top. It was corrected, and the test now checks the groups.
-- An invented password in a test looked like a secret to the secret scan. It was removed before anything was pushed, and no exception was added to the scan.
+- At the end a new agent put 14 mistakes into copies of the program. 11 of them stayed unseen, although the program itself was right in each place. Examples: a shorter password hash with the same label, or a repetition inside a broken transaction.
+  One was checked by another test, the other ten led to stricter tests. Each was then shown to fail.
+- An invented password in a test looked like a secret to the secret scan. It was removed. Later the same happened with three invented markers. They are out of the files, but one commit still holds them, so the scan has an exception for exactly these places.
 
 ## Verification
 
 | What | Who or what checked it | Result |
 |---|---|---|
-| All automatic cases on the final code | Test programs, not a statement of AI | 232 of 232 tests passed |
-| Do the tests notice a missing protection? | A further AI agent that had not written the code took out the 16 most important protections, the author the other 31 | Every case fails without its protection. Three of them only after a correction |
+| All automatic cases on the final code | Test programs, not a statement of AI | 304 of 304 tests passed |
+| Do the tests notice a missing protection? | A further AI agent that had not written the code took out the most important protections, the author the others | Every case fails without its protection. Those that first stayed green were made stricter (see above) |
 | Swagger page | A program that uses the page in Microsoft Edge like a person, and looks into the database after each step | Every scenario passed |
-| Speed | The load program, alone on the computer | Limits kept |
-| Secrets | gitleaks over the whole history | No finding |
+| Speed | The load program, with no other test at the same time | Limits kept |
+| Secrets | gitleaks over the whole history | No real secret. Three invented markers of two tests looked like keys; they are named as the only exceptions in `.gitleaksignore` |
 | Documents | Settings, examples and numbers were compared with the code, with real answers and with the saved results | Mistakes corrected. Example: a first text named the checks of a request in the wrong order |
 
 The numbers and their limits are in [TEST_RESULTS.md](docs/implementation/TEST_RESULTS.md).

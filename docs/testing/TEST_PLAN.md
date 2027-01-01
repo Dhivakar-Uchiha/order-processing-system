@@ -2,12 +2,15 @@
 
 | Version | Status | Approved on | Author and project owner |
 |---|---|---|---|
-| 2 | Approved | 01/01/2027 | Dhivakar Sathiyamoorthi |
+| 3 | Approved | 01/01/2027 | Dhivakar Sathiyamoorthi |
 
-133 cases (2 UNIT, 43 INTEGRATION, 84 API, 4 MANUAL) cover all 171 acceptance criteria. This page is the plan; the results are in `TEST_RESULTS.md`.
+133 cases (2 UNIT, 43 INTEGRATION, 84 API, 4 MANUAL) cover all 171 acceptance criteria in scope. The only one without a case is that of SEC-009, which the approved requirements exclude. This page is the plan; the results are in `TEST_RESULTS.md`.
 
 **Changed in version 2**, decisions of the project owner on 01/01/2027: TC-132 and TC-133 for the Swagger page (NFR-012), TC-134 for successful sign-ins (SEC-014). TC-088, TC-093 and TC-129 are stricter, so that
 each of their protections is proved on its own. Section 4 has its results.
+
+**Changed in version 3**, corrections after the final reviews: TC-001, TC-014, TC-025, TC-041, TC-049, TC-050, TC-053, TC-057, TC-069, TC-081, TC-088, TC-102, TC-110, TC-117 and TC-132 check more; the two locks of a product are proved one by one (section 4); the tests without a case number have a list
+at the end of section 3. No case was removed or made weaker.
 
 ## 1. Strategy
 
@@ -21,10 +24,10 @@ each of their protections is proved on its own. Section 4 has its results.
 **Rules for all cases**
 - The case ID is in the name of the test, for example `TC_034_Cancellation_and_job_on_one_order`. A case with several values is one test with several rows; the case
   passes only if all of them pass.
-- Expected values are written by hand from the requirements. No test calculates them with the code that it tests.
+- Expected values are derived from the requirements and written as fixed values. No test calculates them with the code that it tests.
 - **Own database**: each test class gets a new database. Before the first test the version of the server is checked: it must be 18. No in-memory database and no mock of it. A
   case that counts rows, moves the clock or changes a setting is a class of its own, and each part (a, b, c ...) of a limit case starts its own application, clock and database.
-- **Every test ends**: each test in `tests/Unit` and `tests/Integration` has a limit of 60 real seconds, TC-080 120, the cases with containers 300. The speed program in `tests/Load` has limits of
+- **Every test ends**: each test in `tests/Integration` has a limit of 60 real seconds (those in `tests/Unit` wait for nothing and have none), TC-080 120, the cases with containers 300. The speed program in `tests/Load` has limits of
   its own: TC-075 480 real seconds and TC-076 420, each from filling the database to removing it; the job run in TC-076 is stopped after 180. Its command has 1,200 for both and the build. These
   limits only stop a program that hangs. They are not the criteria of NFR-001 and NFR-002, which are measured on their own, without filling and removing. A test that reaches its limit has failed. This also holds for a copy without its protection, where a
   run could go on for ever.
@@ -39,7 +42,7 @@ each of their protections is proved on its own. Section 4 has its results.
   move the clock alone, and it counts which timers have fired and which were created. It goes at most to the next due time in one step. If the timer of the job has fired, the test waits,
   at most 10 real seconds, until this attempt is written as finished, skipped or failed, or is seen waiting, and until the next timer exists. After a start the clock is moved only when the first run has ended, or is seen waiting, and the first timer exists. Start times are read from `job_state`, not
   from the log. If a case moves the clock by 300 seconds or more between two requests of one person, this person signs in again, unless the case tests the session.
-- **Real waiting** only in TC-042 b) (4 seconds), TC-054 (1), TC-070 (5), TC-080 (at most 65) and TC-081 (at most 15), for the reason given there. At most 4 test classes run at once; TC-070, TC-080
+- **Real waiting** only in TC-042 b) (4 seconds), TC-054 (1), TC-070 (5), TC-080 (at most 65) and TC-081 (at most 15), for the reason given there. Besides them, TC-095 sends its parts some milliseconds apart, and the check of a stop with an open request waits less than 1 second. At most 4 test classes run at once; TC-070, TC-080
   and TC-122 run alone.
 - **Races are forced** (NFR-007): the test holds a row or a lock with its own connection, starts the request, waits until `pg_stat_activity` shows it as waiting, then lets go. Only connections to the database of this test class count, and `pg_blocking_pids` must
   name the connection that the case expects: that of the test, or that of the request before. Advisory locks are read for this database only. A test that
@@ -217,7 +220,7 @@ state row, and the deletion of a product or an account that an order points to.
 #### TC-001 Order with two products
 - Requirement and criterion: FR-001, BR-006; AC-001.1
 - Given and steps: P1 10.50, P2 3.20. Customer orders 2 x P1 and 3 x P2 with these expected prices
-- Expected: 201, PENDING, an ID, two lines with 21.00 and 9.60, total 30.60. The same is read from the database
+- Expected: 201, PENDING, an ID, two lines with 21.00 and 9.60, total 30.60. `Location` names the address of this order. The same is read from the database
 - Would fail if: the total is calculated with rounding errors or from one line only
 
 #### TC-002 Orders that are not valid
@@ -236,7 +239,7 @@ state row, and the deletion of a product or an account that an order points to.
 - Requirement and criterion: BR-005, BR-019, FR-001; AC-001.7, AC-001.17, AC-001.18
 - Given and steps: P1 12.00, P2 3.20, in this order of the lines. Expected prices: 10.50 and 3.20; 0.01 and 3.20; 12.00 and 3.00; 10.50 and 3.00; 13.00 and 3.20; 13.00 and 3.00; 12.00 and 3.20
 - Expected: 409 `price_changed` six times, with exactly these products: P1 12.00; P1 12.00; P2 3.20; P1 12.00 and P2 3.20; P1 12.00; P1 12.00 and P2 3.20; each with the currency. Then 201 with 12.00 and 3.20. One order exists
-- Would fail if: only the first line is compared, only a price that is too low for the customer is refused, only the first difference is named, or the expected price becomes the price of the line
+- Would fail if: only the first line is compared, only a price that is too low for the customer is refused, or only the first difference is named. Which of two equal prices becomes the price of the line cannot be seen, because an order is saved only if they are equal
 
 #### TC-005 A later price does not change an old order
 - Requirement and criterion: BR-005, FR-010, FR-001; AC-001.6, AC-010.3
@@ -296,8 +299,8 @@ state row, and the deletion of a product or an account that an order points to.
 
 #### TC-014 Same key, same request
 - Requirement and criterion: FR-008, BR-011; AC-008.1, AC-008.8
-- Given and steps: Order with K1 at 10.50; send it again; Admin sets 12.00; send it again
-- Expected: 201, then 200, 200 with the first order and 10.50. One order
+- Given and steps: The clock shows more digits than PostgreSQL can store. Order with K1 at 10.50; send it again; Admin sets 12.00; send it again
+- Expected: 201, then 200, 200 with the first order and 10.50, both without `Location`. One order
 - Would fail if: the price is checked before the key
 
 #### TC-015 Same key, other lines
@@ -364,7 +367,7 @@ state row, and the deletion of a product or an account that an order points to.
 
 #### TC-025 Equal times
 - Requirement and criterion: FR-005, BR-010; AC-005.6
-- Given and steps: 25 orders with the same time, written directly in mixed order of their IDs. Read both pages
+- Given and steps: 25 orders with the same time, written directly in mixed order of their IDs, then `ANALYZE orders`: without statistics PostgreSQL reads by an index that ends with the ID, and the order is right by luck. Read both pages
 - Expected: Page 1 has the 20 highest IDs from high to low, page 2 the other 5 from high to low
 - Would fail if: the second sort key is missing
 
@@ -464,8 +467,8 @@ state row, and the deletion of a product or an account that an order points to.
 
 #### TC-041 A run fails in the middle
 - Requirement and criterion: FR-004, NFR-009, SEC-005, BR-012; AC-004.5
-- Given and steps: 2,500 PENDING orders. The database refuses the audit entry of the newest one. Then remove the cause; the next run is due on another instance, 300 seconds later
-- Expected: First: 2,000 PROCESSING, 500 PENDING, one `job_failed` with reason, duration and 2,000, no `job_finished`. Before any other request `pg_locks` shows no advisory lock in this database (at most 5 real seconds). The application still answers. Next: 500 moved
+- Given and steps: 2,500 PENDING orders. The first batch takes 1,250 ms by the test clock. The database refuses the audit entry of the newest order. Then remove the cause; the next run is due on another instance, 300 seconds later
+- Expected: First: 2,000 PROCESSING, 500 PENDING, one `job_failed` with reason, the duration 1,250 ms and 2,000, no `job_finished`. Before any other request `pg_locks` shows no advisory lock in this database (at most 5 real seconds). The application still answers. Next: 500 moved
 - Would fail if: the connection with the lock goes back to the pool
 
 #### TC-042 Two instances are due together
@@ -512,13 +515,13 @@ state row, and the deletion of a product or an account that an order points to.
 
 #### TC-049 Log of a run
 - Requirement and criterion: NFR-009, NFR-008; AC-004.15
-- Given and steps: 3 PENDING orders, one run; one run without orders
-- Expected: `job_started` and `job_finished` with the same reference number, duration, 3; then 0 with another number. The 3 audit entries hold the first number
+- Given and steps: 3 PENDING orders, one run that takes 1,250 ms by the test clock; one run without orders that takes 340 ms
+- Expected: `job_started` and `job_finished` with the same reference number, exactly this duration, 3; then 0 with another number. The 3 audit entries hold the first number
 - Would fail if: a run without orders is silent
 
 #### TC-050 The clock is set back
 - Requirement and criterion: FR-004, BR-012; AC-004.2
-- Given and steps: Interval 300, test clock that moves only the clock. Run at 10:00:00, clock back by 2 hours once during the run and once after it; also back by 100 seconds. Then 299 and 300 seconds on the stopwatch
+- Given and steps: Interval 300, test clock that moves only the clock. Run at 10:00:00, clock back by 2 hours once during the run and once after it; also back by 100 seconds, once with a clock that shows more digits than the stored start. Then 299 and 300 seconds on the stopwatch
 - Expected: The open run ends. No start at 299, a start at 300 seconds. The next one 300 later
 - Would fail if: the due time is only a time of the clock: the job stands still for 2 hours
 
@@ -536,8 +539,8 @@ state row, and the deletion of a product or an account that an order points to.
 
 #### TC-053 Slow or failed start of a run
 - Requirement and criterion: BR-012, FR-004, NFR-007, NFR-009, SEC-005; AC-004.6, AC-004.14, AC-004.5
-- Given and steps: a) One instance, interval 300: each claim waits for the row of `job_state` that the test holds, the clock goes on by 100 ms, release; 5 runs. b) Interval 5, last start 0: A is due at 5, its connection is held; B starts at 5 and at 10; A gets its connection at 12. c) As b) with A alone. d) Interval 300, last start 10:00:00, one PENDING order. The application reaches the database through a small TCP relay of the test. The relay is closed at 10:05:00; after the entry it is opened. Clock to 10:05:59, 10:06:00, 10:11:00
-- Expected: a) Starts at exactly 0, 300, 600, 900 and 1,200 seconds, no `job_skipped`. b) A is skipped with `started already in this interval`, no advisory lock is left, next start at 15. c) Stored start 12, no start before 17, a start at 17. d) One `job_failed` with a reason and the number 0; while the relay is closed a request gets 503, so the application lives. No start at 10:05:59, a start at 10:06:00 that moves the order, the next one at 10:11:00
+- Given and steps: a) One instance, interval 300: each claim waits for the row of `job_state` that the test holds, the clock goes on by 100 ms, release; 5 runs. b) Interval 5, last start 0: A is due at 5, its connection is held; B starts at 5 and at 10; A gets its connection at 12. c) As b) with A alone. d) Interval 300, last start 10:00:00, one PENDING order. The application reaches the database through a small TCP relay of the test. The relay is closed at 10:05:00; after the entry it is opened. Clock to 10:05:59, 10:06:00, 10:11:00. e) The first look at the stored start fails right after the start of the application
+- Expected: a) Starts at exactly 0, 300, 600, 900 and 1,200 seconds, no `job_skipped`. b) A is skipped with `started already in this interval`, no advisory lock is left, next start at 15. c) Stored start 12, no start before 17, a start at 17. d) One `job_failed` with a reason and the number 0; while the relay is closed a request gets 503, so the application lives. No start at 10:05:59, a start at 10:06:00 that moves the order, the next one at 10:11:00. e) One `job_failed`, no start in the first 59 seconds, a start after 60
 - Would fail if: the start time is taken before the lock, the next due time is counted from the end of the claim, or a failed start ends the timer or the whole application
 
 #### TC-054 Normal stop during a run
@@ -562,7 +565,7 @@ state row, and the deletion of a product or an account that an order points to.
 
 #### TC-057 Pages of products
 - Requirement and criterion: FR-009, BR-010; AC-009.3, AC-009.4
-- Given and steps: 25 active products `Item 01` to `Item 25`, but the 20th and the 21st have the same name `Item 20`; 5 deactivated ones `Item 00a` to `Item 00e`. Customer and Admin: both pages; customer: size 0 and 101, page 0, -1 and `abc`
+- Given and steps: 25 active products `Item 01` to `Item 25`, but the 20th and the 21st have the same name `Item 20`; 5 deactivated ones `Item 00a` to `Item 00e`. The index on name and ID is removed first, because it would give the right order by luck. Customer and Admin: both pages; customer: size 0 and 101, page 0, -1 and `abc`
 - Expected: Customer: 20 and 5, total 25, sorted by name; of the two equal names the lower ID is the last of page 1. Admin: 20 and 10, total 30. 400 with the allowed values
 - Would fail if: the page is taken first and the deactivated products are left out afterwards, the total counts them, or equal names jump between the pages
 
@@ -600,7 +603,7 @@ state row, and the deletion of a product or an account that an order points to.
 - Requirement and criterion: BR-015, BR-016, NFR-007; AC-010.6
 - Given and steps: Price 10.50. The test holds the row, 11.00 and 12.00 wait. Release
 - Expected: Both 200. The price is that of the second. Two entries; the old price of the second is the new price of the first
-- Would fail if: the old price is read before the lock
+- Would fail if: the old price is read before the product is locked by either of its two locks (section 4)
 
 #### TC-064 Price and deactivation at the same moment
 - Requirement and criterion: BR-015, FR-011, NFR-007; AC-010.7
@@ -620,7 +623,7 @@ state row, and the deletion of a product or an account that an order points to.
 - Requirement and criterion: BR-014, BR-019, FR-001, NFR-007; AC-001.14
 - Given and steps: P1 10.50, P2 3.20. a) Order of 2 x P1 and 1 x P2. The test holds the account row of the customer, so the order has read both products and waits at the insert of the order, before any line. The changes of P1 to 12.00 and of P2 to 4.00 start and must both be seen waiting too. Release. b) The price change is stopped before its commit, the order waits
 - Expected: a) 201 with 10.50, 3.20 and the total 24.20, then the prices are 12.00 and 4.00. b) 409 with 12.00, no order
-- Would fail if: the product is read without a lock, or the lock is gone before the order is saved
+- Would fail if: the product is read without any lock, or the locks are gone before the order is saved (section 4)
 
 #### TC-067 Order and deactivation
 - Requirement and criterion: BR-014, FR-011, NFR-007; AC-001.15, AC-011.6
@@ -636,8 +639,8 @@ state row, and the deletion of a product or an account that an order points to.
 
 #### TC-069 Deadlock again and again
 - Requirement and criterion: BR-018, BR-004, NFR-007; AC-001.20
-- Given and steps: The database reports a deadlock a) at each attempt to save an order; only at the first three attempts b) to save an order, c) to lock its products, d) to cancel, e) to change a price
-- Expected: a) Exactly 4 attempts, 503 `try_again` with `Retry-After: 1`, no order. b) and c) 201, one order. d) 200, CANCELLED, one audit entry. e) 200, one audit entry
+- Given and steps: PostgreSQL itself reports a deadlock inside the transaction, so that it is really broken, a) at each attempt to save an order; only at the first three attempts b) to save an order, c) to lock its products, d) to cancel, e) to change a price, f) to save a batch of the job, at the insert of its audit entries
+- Expected: a) Exactly 4 attempts, 503 `try_again` with `Retry-After: 1`, no order. b) and c) 201, one order. d) 200, CANCELLED, one audit entry. e) 200, one audit entry. f) Every order is moved once and has exactly one audit entry
 - Would fail if: endless repetition, half an order stays, or only the order is repeated
 
 #### TC-070 A lock that is not free
@@ -711,7 +714,7 @@ state row, and the deletion of a product or an account that an order points to.
 #### TC-081 The containers work together
 - Requirement and criterion: NFR-008, NFR-011, NFR-009
 - Given and steps: Group "Container": Compose with its own project name, port and invented values, empty volumes. First start with the files as delivered and only the three required values: place an order, place another one filled with spaces to 262,144 bytes, read the log file from the volume. Then `docker compose down` and `up` without `--volumes`, with `JobIntervalSeconds` 5 in `.env`; wait at most 15 real seconds. Once without `DB_PASSWORD` and once with an empty one
-- Expected: The application runs as a user that is not root and has started without a second try. 201 twice. **The log file is in the volume**, its name ends with date and hour, and it holds `system_started` with 300 and 0 and no password. After the second start: 5 in `system_started`, both orders are still there and PROCESSING, `job_finished` is written. Only `app` has a port, and only on 127.0.0.1; `db` has none, and `test-db` does not run. With the profile `tests` its port is only on 127.0.0.1, too. `order_app` works and is no administrator (`rolsuper`, `rolcreatedb`, `rolcreaterole`, `rolreplication`, `rolbypassrls` are false) and owns only its own database, `postgres` is refused over the network. Without the value Compose stops and names it
+- Expected: The application runs as a user that is not root and has started without a second try. Its file system is read-only, which a real attempt to write shows too, and it has no capabilities. 201 twice. **The log file is in the volume**, its name ends with date and hour, and it holds `system_started` with 300 and 0 and no password. After the second start: 5 in `system_started`, both orders are still there and PROCESSING, `job_finished` is written. Only `app` has a port, and only on 127.0.0.1; `db` has none, and `test-db` does not run. With the profile `tests` its port is only on 127.0.0.1, too. `order_app` works and is no administrator (`rolsuper`, `rolcreatedb`, `rolcreaterole`, `rolreplication`, `rolbypassrls` are false) and owns only its own database, `postgres` is refused over the network. Without the value Compose stops and names it
 - Would fail if: the log folder belongs to root, so the log is missing and nobody sees it; the data are not on the volume; or a setting in `.env` never reaches the application
 
 ### Sign-in and sessions
@@ -724,7 +727,7 @@ state row, and the deletion of a product or an account that an order points to.
 
 #### TC-088 Every function without a valid token
 - Requirement and criterion: SEC-001, SEC-016; SEC-001 no. 3
-- Given and steps: All functions except the two open ones and an unknown address, with: no token; text; and tokens made from the one of an **open** session that differ in exactly one point: first letter of the signature, another key, algorithm `none`, algorithm HS384, the second name of HS256 (`http://www.w3.org/2001/04/xmldsig-more#hmac-sha256`) with a right signature, other issuer, other audience, end 1 hour ago, unknown session number. The unchanged token before and after
+- Given and steps: All functions except the two open ones and an unknown address, with: no token; text; and tokens made from the one of an **open** session that differ in exactly one point: first letter of the signature, another key, algorithm `none`, algorithm HS384, the second name of HS256 (`http://www.w3.org/2001/04/xmldsig-more#hmac-sha256`) with a right signature, other issuer, other audience, end 1 hour ago, unknown session number, the number of an open session that belongs to somebody else. The unchanged token before and after
 - Expected: 401 `not_signed_in` each time, the same text, no reason. Nothing changes. The unchanged token works both times
 - Would fail if: one of the checks is switched off: a forged token that is wrong in two points would hide it. Only the second name of HS256 shows that the list of allowed algorithms is missing
 
@@ -816,8 +819,8 @@ state row, and the deletion of a product or an account that an order points to.
 
 #### TC-102 Ended sessions never count
 - Requirement and criterion: SEC-008, SEC-012; SEC-008 no. 1
-- Given and steps: a) Request with an ended session at 10:00:00, sign in again, first accepted one at 10:00:30, 120 in total, then 121. b) 120 accepted requests, between them 50 with an ended session of the same account, one after the other. c) Limit 2: two requests are held in the session check, a third comes
-- Expected: a) 121 is refused until 10:01:30. b) All 120 accepted. c) 429 with 1 second and no audit entry; after the release both 200
+- Given and steps: a) Request with an ended session at 10:00:00, sign in again, first accepted one at 10:00:30, 120 in total, then 121. b) 120 accepted requests, between them 50 with an ended session of the same account, one after the other. c) Limit 2: two requests are held in the session check, a third comes; the clock goes on by 5 seconds before the release; then a fourth
+- Expected: a) 121 is refused until 10:01:30. b) All 120 accepted. c) 429 with 1 second and no audit entry; after the release both 200; the fourth 429 with 55 seconds
 - Would fail if: an ended session starts the minute or uses up a place
 
 ### Accounts
@@ -866,8 +869,8 @@ state row, and the deletion of a product or an account that an order points to.
 
 #### TC-110 Sessions, restart and a second instance
 - Requirement and criterion: SEC-012; SEC-012 no. 7, SEC-012 no. 8
-- Given and steps: a) Open session: restart, and the next request on another instance. b) Last request 60 seconds ago, restart with 30. c) Ended 10:05, restart 10:07 with 3,600, request 10:08. d) Last request 10:00, restart 10:02 with 3,600, request 10:08. e) Sign-in 10:00:00, a request every 4 minutes until 10:56:00 and one at 10:59:00, restart 11:01:00 with `SessionMaxSeconds` 28,800, request 11:02:00. f) Sign-in 10:00:00, a request every 4 minutes and the last one at 10:39:00, restart 10:40:00 with `SessionMaxSeconds` 1,800, request 10:41:00. g) Sign-in 10:00:00, a request every 4 minutes and the last one at 10:58:00, restart 10:59:00 with 28,800, requests 11:00:00 and 11:02:00
-- Expected: a) 200. b) 401. c) 401. d) 200. e) 401. f) 401. g) 200 and 200
+- Given and steps: a) Open session: restart, and the next request on another instance. b) Last request 60 seconds ago, restart with 30. c) Ended 10:05, restart 10:07 with 3,600, request 10:08. d) Last request 10:00, restart 10:02 with 3,600, request 10:08. e) Sign-in 10:00:00, a request every 4 minutes until 10:56:00 and one at 10:59:00, restart 11:01:00 with `SessionMaxSeconds` 28,800, request 11:02:00. f) Sign-in 10:00:00, a request every 4 minutes and the last one at 10:39:00, restart 10:40:00 with `SessionMaxSeconds` 1,800, request 10:41:00. g) Sign-in 10:00:00, a request every 4 minutes and the last one at 10:58:00, restart 10:59:00 with 28,800, requests 11:00:00 and 11:02:00. h) Sign-in 10:00:00, restart 10:00:10 with 60 seconds, second restart 10:01:40 with 3,600, request at once
+- Expected: a) 200. b) 401. c) 401. d) 200. e) 401. f) 401. g) 200 and 200. h) 401
 - Would fail if: longer times revive an ended session; the end is fixed at the sign-in or in the token, so a changed longest time does not count for an open session
 
 #### TC-111 Several sessions, and two requests of one session
@@ -910,8 +913,8 @@ state row, and the deletion of a product or an account that an order points to.
 
 #### TC-117 Limit for a user name
 - Requirement and criterion: SEC-014, SEC-015; SEC-014 no. 1, SEC-014 no. 2, SEC-014 no. 3, SEC-014 no. 5
-- Given and steps: 5 wrong passwords, 3 from source A and 2 from source B. Right password 1 second and 30 seconds after the last checked one. Use an open session meanwhile. The same with an unknown name, 6 attempts
-- Expected: 5 times 401; 429 with 29 seconds to wait; 200; the open session works. The unknown name gets the same 401 and 429
+- Given and steps: 5 wrong passwords, 3 from source A and 2 from source B. Right password half a second, 1 second and 30 seconds after the last checked one. Use an open session meanwhile. The same with an unknown name, 7 attempts
+- Expected: 5 times 401; 429 with 30 and then with 29 seconds to wait; 200; the open session works. The unknown name gets the same 401 and 429
 - Would fail if: the account is locked, unknown names are not counted, or name and source are counted only together
 
 #### TC-118 Success, and the limit for a source
@@ -995,7 +998,7 @@ state row, and the deletion of a product or an account that an order points to.
 #### TC-132 Description of the interface in Development
 - Requirement and criterion: NFR-012, SEC-001; SEC-001 no. 4
 - Given and steps: Environment Development. a) Read `/openapi/v1.json` and open `/swagger/index.html`. b) The same with `MaxOrderLines` 3, `MaxLineQuantity` 7, `DefaultPageSize` 4, `MaxPageSize` 9. c) Call all 12 functions, with success and with refusals, and compare each answer with the description. d) Call each function without a token, and the Admin functions as a customer; an order with a wrong kind of body without a token
-- Expected: a) Exactly the 12 functions, each with role, status and codes as in a table written by hand; the bearer scheme at all except sign-up and sign-in; each function has a description; the page has three groups and answers 200. b) The rules of the fields show these numbers, and the fixed ones for price, names and password. c) Status, code, kind of content, fields and types fit. d) 401 each time, 403 for the customer; 401 and not 415
+- Expected: a) Exactly the 12 functions, each with role, status and codes as in a fixed table; `Location` only at the 201 of an order; the bearer scheme at all except sign-up and sign-in; each function has a description; the page has three groups and answers 200. b) The rules of the fields show these numbers, and the fixed ones for price, names and password. c) Status, code, kind of content, fields and types fit. d) 401 each time, 403 for the customer; 401 and not 415
 - Would fail if: a function or a code is missing, a number is written by hand and not taken from the settings, or Development opens a function
 
 #### TC-133 No description outside Development
@@ -1036,6 +1039,29 @@ state row, and the deletion of a product or an account that an order points to.
 - Expected: See section 6
 - Would fail if: a criterion is only mentioned and not tested
 
+### Tests without a case number
+
+They were added while the code was written and reviewed. None of them replaces a case above.
+
+| Test | What it proves |
+|---|---|
+| `ModuleRulesTests` | The borders between the modules, in the compiled code and in the source files. Samples show that forbidden uses are found |
+| `PasswordHasherTests` | A hash made by another Argon2id program is accepted, so memory and rounds are really those in its text |
+| `MemoryTests` | The limiter for the sign-in keeps little in memory, removes names and addresses after 15 minutes, and keeps its limit when a check is slow |
+| `RequestLimiterTests` | A late check of a session belongs to the minute in which the request came in |
+| `DatabaseFailuresTests` | Each failure of the database has one meaning for the caller |
+| `ConnectionStringsTests` | At most 80 connections for requests, if the setting names no other number |
+| `StartFailuresTests`, `An_unexpected_failure_names_its_place_and_no_secret` | A failed start shows where it happened, and no secret |
+| `An_order_holds_the_rows_of_its_products_themselves`, `A_price_change_reads_the_old_price_under_the_row_lock_itself`, `A_new_order_waits_behind_a_price_change_that_waits_for_an_older_order` | Each of the two locks of a product works alone (section 4) |
+| `Two_orders_of_one_product_do_not_wait_for_each_other` | Orders share the locks of their products |
+| `The_tables_refuse_what_must_never_exist` | The rules of the tables, by direct SQL |
+| `The_audit_entry_names_the_target_however_the_address_is_written`, `Only_the_exact_form_of_an_ID_finds_the_order` | Other ways to write an address or an ID |
+| `All_addresses_of_one_IPv6_network_are_one_source` | Nobody gets round the limit for a source with many addresses |
+| `A_sign_in_outside_the_rules_of_the_sign_up_is_a_failed_one` | Such a sign-in counts as a failure and is no wrong input |
+| `A_caller_who_breaks_off_while_sending_is_no_failure`, `A_caller_who_leaves_before_or_during_the_answer_has_one_entry` | A caller who leaves is no failure of the system, and has exactly one entry in the log |
+| `The_job_is_told_at_once_although_a_caller_still_sends` | An open request does not hold up the stop of the job |
+| `The_test_clock_fires_its_timers_by_the_stopwatch` | The test clock itself |
+
 ## 4. Invariants and races
 
 Each row names a protection that is taken out on purpose, and the case that must then fail. This is done in a separate copy, never in the product, and never saved. **Independent check**:
@@ -1057,19 +1083,25 @@ gets the result.
 | BR-012 | The process dies | TC-047 | The advisory lock, replaced by a mark in a table that the run clears at its end | implementation | failed as required, 01/01/2027, seen by the author |
 | FR-004, NFR-009 | No database when the job is due | TC-053 d) | The catching of a failure in `JobTimer` | implementation | failed as required, 01/01/2027, seen by the author |
 | FR-004 | The connection is slow | TC-053 c) | Start time taken after the lock: it is taken before the connection is opened | implementation | failed as required, 01/01/2027, seen by the author |
+| FR-004 | The first look at the stored start fails | TC-053 e) | The catching of this failure in `JobTimer` | implementation | failed as required, 01/01/2027, seen by the author |
 | FR-004 | The claim is slow | TC-053 a) | Next due time from the stored start: it is counted from the end of the claim | implementation | failed as required, 01/01/2027, seen by the author |
 | FR-004 | New orders arrive during a run | TC-055 | The time limit that is fixed at the start | implementation | failed as required, 01/01/2027, seen by the author |
 | FR-004 | The application stops during a batch | TC-054 | The waiting for the open batch | implementation | failed as required, 01/01/2027, seen by the author |
-| NFR-007, BR-014 | The order has read the prices, a change or a deactivation comes before its lines are saved | TC-066 a), TC-067 a) | `FOR SHARE`; then the lock without an open transaction | independent check | failed as required, 01/01/2027 |
+| NFR-007, BR-014 | The order has read the prices, a change or a deactivation comes before its lines are saved | TC-066 a), TC-067 a) | `FOR SHARE` and the queue lock, both together: each of them alone is enough for these two cases; then the locks without an open transaction | independent check | failed as required, 01/01/2027 |
+| NFR-007, BR-014 | The same, and the other side does not use the queue lock | `An_order_holds_the_rows_of_its_products_themselves` | `FOR SHARE` alone | independent check | failed as required, 01/01/2027 |
+| BR-018 | New orders arrive while a price change waits for an older order | `A_new_order_waits_behind_a_price_change_that_waits_for_an_older_order` | The queue lock alone | implementation | failed as required, 01/01/2027, seen by the author |
 | NFR-007, BR-019 | The price changed before the order got its lock | TC-066 b), TC-004 | The comparison of the prices | independent check | failed as required, 01/01/2027 |
-| BR-015 | Price and price | TC-063 | `FOR UPDATE` | implementation | failed as required, 01/01/2027, seen by the author |
-| BR-015 | Price and deactivation | TC-064 | `FOR UPDATE` and the writing of one column, both together: each of them alone is enough | implementation | failed as required, 01/01/2027, seen by the author |
+| BR-015 | Price and price | TC-063 | `FOR UPDATE` and the queue lock, both together | implementation | failed as required, 01/01/2027, seen by the author |
+| BR-015 | The same, and the other side does not use the queue lock | `A_price_change_reads_the_old_price_under_the_row_lock_itself` | `FOR UPDATE` alone | implementation | failed as required, 01/01/2027, seen by the author |
+| BR-015 | Price and deactivation | TC-064 | `FOR UPDATE`, the queue lock and the writing of one column, all together: each of them alone is enough | implementation | failed as required, 01/01/2027, seen by the author |
 | BR-016 | The entry fails after the change | TC-041, TC-072, TC-073 | The common transaction of change and entry | implementation | failed as required, 01/01/2027, seen by the author |
 | BR-017 | Two inserts of one name; of one key | TC-104, TC-018 | The unique rule | implementation | failed as required, 01/01/2027, seen by the author |
 | BR-017 | Two first starts | TC-115 | The setup lock | implementation | failed as required, 01/01/2027, seen by the author |
 | BR-017 | The first start breaks off | TC-065 | The transaction of the setup | implementation | failed as required, 01/01/2027, seen by the author |
 | BR-018 | Two orders with the same products in opposite order | TC-068 | The sorting before the lock | implementation | failed as required, 01/01/2027, seen by the author |
 | BR-018 | Deadlock | TC-069 | The repetition | implementation | failed as required, 01/01/2027, seen by the author |
+| BR-018 | Deadlock, and the transaction is broken | TC-069 c), d) | A new transaction for each attempt: all attempts use the same one | implementation | failed as required, 01/01/2027, seen by the author |
+| NFR-001 | Two orders of one product at the same moment | `Two_orders_of_one_product_do_not_wait_for_each_other` | The shared form of each of the two locks: it is exclusive | implementation | failed as required, 01/01/2027, seen by the author |
 | BR-018 | Lock not free | TC-070 | `lock_timeout` | implementation | failed as required, 01/01/2027, seen by the author |
 | FR-008 | Price change or deactivation between two equal requests | TC-019 | The second look-up of the key | implementation | failed as required, 01/01/2027, seen by the author |
 | FR-008, FR-004 | The connection breaks during the commit | TC-131 | Repetition only after a deadlock: it also repeats after a lost connection | implementation | failed as required, 01/01/2027, seen by the author |
@@ -1080,6 +1112,8 @@ gets the result.
 | SEC-004 | SQL signs in a value; large body | TC-129, TC-095 | The parameter in the sign-in query; the reading of the body | independent check | failed as required, 01/01/2027; the parameter only after the case was made stricter, seen by the author |
 | SEC-008 | Limit for each account | TC-101 | The account as the key of the count: it is the session | implementation | failed as required, 01/01/2027, seen by the author |
 | SEC-008 | Places that are given back | TC-102, TC-098 | `GiveBack` | implementation | failed as required, 01/01/2027, seen by the author |
+| SEC-011 | A weaker hash with the same label | `PasswordHasherTests` | The memory of 19 MiB: only 8 KiB are used | implementation | failed as required, 01/01/2027, seen by the author |
+| SEC-012 | Two restarts with other times | TC-110 h) | The saving of the new times at a start | implementation | failed as required, 01/01/2027, seen by the author |
 | SEC-011 | Same password twice | TC-106 | A fixed salt | implementation | failed as required, 01/01/2027, seen by the author |
 | SEC-012 | No request; longest time; restart with longer times | TC-107, TC-108, TC-110 | One condition of the session after the other; the deletion at the start | independent check | failed as required, 01/01/2027 |
 | SEC-012 | The older request is saved last | TC-111 | `GREATEST` in the statement | implementation | failed as required, 01/01/2027, seen by the author |
@@ -1148,7 +1182,7 @@ of the modules, TC-024 with TC-023, TC-021, TC-013, TC-002 and TC-092, TC-126, T
 | TC-082 | New folder with a new name, made with `git -c core.autocrlf=true clone`; `docker volume ls` shows no volume of this name; images built with `--no-cache --pull`. Then with `README.md` only: start, sign in as Admin and as a customer, place an order, see it in PROCESSING, `down`, `up`, read it again, run all tests: 0 failed, 0 skipped, and the number that the guide names. The requests are tried in PowerShell and in bash. The guide names: the three values to fill in; another port if 8080 is taken; that `down --volumes` deletes the data; that `DB_PASSWORD` counts only for a new volume; the two log settings for an own PostgreSQL; the end of a session after 5 minutes; what a caller does after a 503 whose result is not known (same request key, or look first); that there is no recovery and no change of a password and no MFA; the functions beyond the assignment as additions, and those that are not finished | Only a person notices an unclear step | Before the delivery, project owner | open |
 | TC-083 | `AI_USAGE.md` names the tools and for each phase the use, the issues, their correction and the verification. Each statement is compared with the record | Only a person can judge if it is true | Before the delivery, project owner | open |
 | TC-084 | `git ls-files` and a search through the whole history: only the kinds of files that NFR-006 allows. No local paths, no user names of a computer, no private or internal names. `git log --all --format="%an <%ae> %cn <%ce>"` shows one author | The list decides what may be published, and the project owner answers for it | Before **each** push, together with TC-127 in the submission repository, and again before the delivery, project owner | open |
-| TC-085 | The traceability report shows a passed test for each criterion, and section 4 has a result in each row | The report compares IDs. A person checks that it is complete | Before the delivery, project owner | open |
+| TC-085 | Section 3 and `TEST_RESULTS.md` together show a passed test for each criterion, and section 4 has a result in each row | A program compares IDs. A person checks that it is complete | Before the delivery, project owner | open |
 
 ## 7. Not tested, and why
 
@@ -1160,7 +1194,7 @@ of the modules, TC-024 with TC-023, TC-021, TC-013, TC-002 and TC-092, TC-126, T
 | A clock that is set forward | Accepted limit of the design: a run can then start early after a restart or on another instance |
 | An order that was placed before the clock was set back | Accepted limit of the design: it waits until the clock has reached its time |
 | Several instances and the limits for requests and sign-ins | Accepted in A-014: each instance counts alone |
-| Removal of network addresses and typed names from memory (A-012) | No answer, table or log shows this memory, and the application gets no function only for tests. The code review checks that the timer runs and removes both. It belongs to the PDPA compliance review before real use |
+| Removal of network addresses and typed names from memory (A-012), seen from outside | No answer, table or log shows this memory. A unit test looks into it instead. The rule itself belongs to the PDPA compliance review before real use |
 | More than 100,000 orders, more than 20 callers | No number in the requirements |
 | If a change was saved, when its commit got no answer | The caller gets 503 and cannot know it. TC-131 tests the order and the job. What the caller does after other operations is in `SOFTWARE_DESIGN.md`, "Transactions and concurrency", and has no case of its own |
 | At most 4 password hashes at once | Not visible from outside, no requirement. Checked when the code is reviewed |

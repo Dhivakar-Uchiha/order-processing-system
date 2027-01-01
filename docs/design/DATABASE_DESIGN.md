@@ -2,9 +2,17 @@
 
 | Version | Status | Approved on | Author and project owner |
 |---|---|---|---|
-| 2 | Approved | 01/01/2027 | Dhivakar Sathiyamoorthi |
+| 3 | Approved | 01/01/2027 | Dhivakar Sathiyamoorthi |
 
-The database holds the guarantees, the program gives the good messages.
+The database holds most guarantees, the program gives the good messages.
+
+| Guarded by | Rules |
+|---|---|
+| Constraints of the tables | What may exist only once, allowed statuses and ranges, every order has its customer and every line its product |
+| Statements and locks of the program inside one transaction | Legal moves of a status (BR-002), prices and active state of one moment (BR-014), a change together with its audit entry (BR-016) |
+| The program alone | The total is the sum of the lines (BR-006), and no function changes or deletes an audit entry (SEC-006) |
+
+So SQL that somebody runs by hand can break the rules of the last two rows: `order_app` owns the tables (`SECURITY_DESIGN.md`, "Limits and later").
 
 ## Model
 
@@ -80,7 +88,7 @@ erDiagram
 ```
 
 - The unit price is copied into the order line on purpose: it stays as it was (BR-005). The product name is not copied, because a name never changes (A-020).
-- The total is stored with the order, because lists show it. Lines never change after the order was saved, so it cannot become wrong.
+- The total is stored with the order, because lists show it. No function changes a line after the order was saved, so it stays right.
 - `audit_entries` has no foreign keys: an entry must also be possible for a refused request, and it must not lock other rows.
 
 ## Tables
@@ -110,7 +118,8 @@ order. EF Core would otherwise choose to delete the dependent rows too.
 | `order_lines` | `order_id uuid`; `product_id uuid`; `position integer`; `quantity integer`; `unit_price numeric(7,2)` | Primary key `(order_id, product_id)`, so a product appears once; foreign keys to `orders` and `products`; check: quantity from 1 to 100,000, price from 0.01 | Primary key: lines of an order |
 
 The highest possible total is 4,999,999,500,000.00 (AC-001.24). `numeric(16,2)` holds up to 99,999,999,999,999.99. The check of the quantity uses the
-highest value that the setting allows; the setting itself is checked by the program.
+highest value that the setting allows; the setting itself is checked by the program. Known gap: PostgreSQL counts `NaN` as larger than every number, so by direct SQL `NaN` passes
+the checks of `total` and `unit_price`. The application cannot write it, because `decimal` has no such value.
 
 ### Audit entries
 
@@ -138,12 +147,16 @@ Isolation level: READ COMMITTED, the default of PostgreSQL. Each attempt to get 
 longer in total; the command ends after 30 seconds. The setup uses its own connection with 60 seconds for a lock and 120 for a command. The application adds
 these options, and `Pooling=false` for the job, **itself** to the connection string of the setting, so nobody can forget them.
 
+The pool for the requests has at most 80 connections, if the connection string names no other number (`Maximum Pool Size`). PostgreSQL allows 100 by default, so the job, a start and
+an administrator still get one. A request that finds no free connection waits up to 15 seconds, the default of Npgsql, then gets 503 `database_not_available`. Two or more
+instances on one database need a smaller number for each, or a higher `max_connections`.
+
 | Use case | Together in one transaction | Locks, in this order |
 |---|---|---|
-| Create an order | Look up the key, lock the products, look up the key again before a refusal, insert order and lines | Products `FOR SHARE`, sorted by ID; unique rule of the key |
+| Create an order | Look up the key, lock the products, look up the key again before a refusal, insert order and lines | Queue locks of the products, shared, sorted by their number; products `FOR SHARE`, sorted by ID; unique rule of the key |
 | Cancel, ship, deliver | Conditional update, audit entry | The order row |
 | Job batch | Move up to 1,000 orders; insert one audit entry for each returned ID through `AuditWriter` | Order rows, sorted by time and ID |
-| Product change | Lock, change of one column, audit entry | The product row `FOR UPDATE` |
+| Product change | Lock, change of one column, audit entry | Queue lock of the product, exclusive; the product row `FOR UPDATE` |
 | Sign-up | Account, audit entry | Unique rule of the name |
 | Sign-in | Remove old sessions of the account, new session, audit entry | Old sessions of this account, sorted by `number_hash` |
 | Setup at the start, **after** the migrations (the row of `job_state` comes with the first migration) | State row, sessions that have ended, Admin, sample products and their audit entries | Setup lock (`pg_advisory_xact_lock`); ended sessions, sorted by `number_hash` |
@@ -151,6 +164,10 @@ these options, and `Pooling=false` for the job, **itself** to the connection str
 The statements that carry the rules:
 
 ```sql
+-- Before the rows of products are locked: the queue lock, in a statement of its own, for a fair queue only.
+-- An order, for each product in the order of the number:  pg_advisory_xact_lock_shared(...)
+-- A change of a product:                                  pg_advisory_xact_lock(...)
+
 -- Create an order: the prices and the active state cannot change until COMMIT
 SELECT id, name, price, is_active FROM products WHERE id = ANY(@ids) ORDER BY id FOR SHARE;
 
@@ -192,12 +209,19 @@ DELETE FROM sessions s USING ended WHERE s.number_hash = ended.number_hash;
 is therefore skipped by the job. `ORDER BY` together with a lock can return rows in a wrong order only if the sorted column changes; ID and time of
 creation never change. `FOR SHARE` lets several orders hold the same product, and lets a change of this product wait.
 
+**Two locks for a product, with separate purposes** (D-002). The row lock is the guarantee for price and availability, also against a change that somebody makes with SQL outside the
+application. It is not fair: a new `FOR SHARE` passes a waiting `FOR UPDATE`, so under a steady stream of orders for one product a change could wait until its command ended, and got 503.
+The queue lock only makes the queue fair. It is an advisory lock that ends with the transaction; its number is made from the ID of the product. An order takes it shared, a change exclusive, and
+PostgreSQL lets nobody pass a waiting one. So a change waits only for orders that were being saved when it asked, and orders that arrive later wait behind it. There are
+128 numbers, so that large orders of many callers cannot fill the lock table of PostgreSQL. Two products can have the same one; then they wait for each other a little more often. Everybody takes the queue locks before the row locks, each kind in a fixed order, so nobody waits in a circle. The cost is one more
+statement for each order.
+
 **Unique rule hit** (SQLSTATE 23505): the transaction is rolled back. For a user name the answer is 409. For a request key the operation runs once
 more and then finds the first order. Together with the second look-up before a refusal, both of two equal requests always show the first order
 (`SOFTWARE_DESIGN.md`, "Business rules").
 
 **Deadlock** (40P01): the whole operation is repeated at most 3 times, then 503 `try_again`. **Lock not free after 5 seconds** (55P03) or **command
-ended after 30 seconds**: 503 `try_again` at once. The numbers of A-016 are a constant.
+ended after 30 seconds**: 503 `try_again` at once. This counts for queue locks and row locks alike. The numbers of A-016 are a constant.
 
 **No answer to the commit** (connection lost, or the 30 seconds end): nobody knows if the transaction was saved, so it is not repeated. What the caller does is in `SOFTWARE_DESIGN.md`,
 "Transactions and concurrency".
@@ -208,6 +232,7 @@ ended after 30 seconds**: 503 `try_again` at once. The numbers of A-016 are a co
 - The first one creates all tables. Migrations only add; a change of the table design later is a new one.
 - They run at the start of the application (D-011), before the setup and **not inside its transaction**: EF Core 9 and later refuse that, because they take
   an own lock for migrations. For use in production a script is made with `dotnet ef migrations script --idempotent`.
+  The migrations at the start cannot be switched off by a setting.
 - Undo in development: remove the volume and start again. No live data exists.
 
 ## Sample data
@@ -229,5 +254,5 @@ No table holds a name of a person, an address, an e-mail address, a phone number
 ## Performance
 
 Assumed volume: 100,000 orders. The three indexes of `orders` serve the lists and the job. The total number of a list is counted each time; for this
-volume that is expected to be fast enough, but it is **not measured**. How it is measured, and how each index is proved or removed: `SOFTWARE_DESIGN.md`, "How speed
+volume it is fast enough on the development computer (`TEST_RESULTS.md`, "Speed"). How it is measured, and how each index is proved or removed: `SOFTWARE_DESIGN.md`, "How speed
 is measured". `order_lines.product_id` has no index on purpose: no query searches by it, and products are never deleted.

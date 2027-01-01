@@ -2,7 +2,7 @@
 
 | Version | Status | Approved on | Author and project owner |
 |---|---|---|---|
-| 3 | Approved | 01/01/2027 | Dhivakar Sathiyamoorthi |
+| 4 | Approved | 01/01/2027 | Dhivakar Sathiyamoorthi |
 
 ## D-001 One application, divided into modules
 - Status: ACCEPTED on 01/01/2027
@@ -20,7 +20,10 @@
 - Problem: several callers change the same rows at the same moment.
 - Options: A) isolation level SERIALIZABLE and repeat on each conflict. B) a version number on each row. C) READ COMMITTED with conditional updates, and row locks where several rows must stay the same.
 - Decision and reason: C. A status change is one statement that names the expected status. An order locks its products for reading, in the order of their ID. In PostgreSQL a waiting update checks its condition again on the new row.
-- Cost and disadvantages: each write must be thought through; the table in `ARCHITECTURE.md`, section 9, is the proof. A price change waits for orders that are being saved, normally for milliseconds.
+- Why not A: it would keep the rules too. But it shows a conflict as a failure, often only at the commit, so every operation would have to be repeated as a whole, and most often for the products that are ordered most. With a lock the second caller waits for milliseconds, then sees the new state and can name the current price or status in its answer.
+- Two locks for a product, with separate purposes. **The row lock is the guarantee** for price and availability (`FOR SHARE` for an order, `FOR UPDATE` for a change), also against a change that somebody makes with SQL outside the application. But it is not fair: new share locks pass a waiting change, and under a steady stream of orders for one product a change could wait until its 30 seconds were over and end with 503. **The queue lock only makes the queue fair.** Before the row locks an order takes a shared advisory lock for each of its products, and a change takes the exclusive one. So a change waits only for orders that were being saved when it asked, and orders that arrive later wait behind it. Without the queue lock every result would still be correct.
+- Cost and disadvantages: each write must be thought through; the table in `ARCHITECTURE.md`, section 9, is the proof. One more statement for each order, and two locks to understand. A price change waits for orders that are being saved, normally for milliseconds.
+- Known limit: the job waits for a locked order and does not skip it (`SKIP LOCKED`). If something outside the application holds the row of a due order for more than 5 seconds, the run ends with `job_failed`, and so does each later run while the row is held. Nothing is lost: saved batches stay, and the rest follows when the row is free. With `SKIP LOCKED` a run could end as complete although a due order was left. The application itself holds such a row only for a moment.
 - Look at it again when: a rule spans many rows that cannot be locked.
 - Decided by: approach asked for by the project owner on 01/01/2027; details recommended by AI
 
@@ -30,7 +33,8 @@
 - Problem: one run at a time and one start in each interval, also with several instances and after a crash.
 - Options: A) timer only. B) timer, `pg_try_advisory_lock` and the time of the last start in the database. C) a job library such as Hangfire or Quartz. D) a separate worker process.
 - Decision and reason: B. A fails with two instances. The lock ends by itself when the connection ends, so a crash blocks nobody. The stored time keeps the interval for the whole system. Three details matter: the run has its own connection without the pool, because a connection of the pool stays open after a failure and keeps the lock; the next due time is calculated after the claim, with the stored time; and a stopwatch measures the interval too, because a clock that is set back would delay the next run by the same time.
-- Cost and disadvantages: about 150 lines of own code with tests. Clocks of the instances must agree.
+- Why not C: Quartz with its store in the database can run a job on only one of several instances, and Hangfire has a lock for this too. Both bring packages and tables of their own for one single job. Hangfire starts repeated jobs by cron expressions, which cannot say "7 seconds after the last start", but `JobIntervalSeconds` allows every number from 1 to 3,600. The entries for skipped runs (NFR-009) and the clock that is set back would be own code with both.
+- Cost and disadvantages: about 390 lines of own code in `Orders/Job`, about 290 without comments and blank lines, and their tests. Clocks of the instances must agree.
 - Look at it again when: there are several kinds of jobs, or a run needs minutes.
 - Decided by: recommended by AI, accepted by the project owner on 01/01/2027
 
@@ -60,8 +64,8 @@
 - Problem: a recommended slow hash from a maintained library.
 - Options: A) PBKDF2 of ASP.NET Core Identity, without a new package. B) Argon2id from `NSec.Cryptography`. C) Argon2id from `Konscious` or `Isopoh`.
 - Decision and reason: B. OWASP names Argon2id first and PBKDF2 when FIPS-140 is required, which is not the case. NSec 26.4.0 is of 30/04/2026 (MIT). The last versions of Konscious and Isopoh are of 19/06/2024 and 17/08/2023. Parameters: 19 MiB, 2 rounds, 1 lane, the minimum of OWASP.
-- Cost and disadvantages: one package with a native part, and a few lines to store salt and parameters. If the native part does not run in the container, A with 220,000 rounds of HMAC-SHA512 is the way back.
-- Look at it again when: the first task shows a problem, or one hash is faster than 20 ms or slower than 500 ms on this computer.
+- Cost and disadvantages: one package with a native part, and a few lines to store salt and parameters. The native part runs in the container of this project (TC-081). Where it does not run, A with 220,000 rounds of HMAC-SHA512 is the way back.
+- Look at it again when: one hash is faster than 20 ms or slower than 500 ms. The measured time is in `TEST_RESULTS.md`, "Speed".
 - Decided by: recommended by AI, accepted by the project owner on 01/01/2027
 
 ## D-007 System log as JSON lines in hourly files with Serilog
@@ -70,9 +74,9 @@
 - Problem: separate fields, deletion after `LogRetentionDays`, and entries also when the database is down.
 - Options: A) only the console; Docker keeps it, but not by age. B) a table in the database; it is silent when the database fails. C) files with an own writer. D) files with Serilog.
 - Decision and reason: D. A new file each hour; Serilog removes files older than the setting whenever it opens one, so at the start and then every hour while the job writes entries. The limit by number of files is switched off. The console shows only start and stop messages without account IDs, because Docker would keep them longer.
-- Difference: the earlier technology selection names "the log of the framework". The code still uses the log interface of the framework; only the writing to files comes from Serilog, because the framework has no file log. This decision replaces that line.
+- The code uses the log interface of the framework. Only the writing to files comes from Serilog, because the framework has no file log.
 - If the log cannot be written, for example because the disk is full: Serilog does not pass the failure on to the request, and the application also starts. The failure is written to the console, without the content of the entry. A test uses a folder that cannot be written.
-- Cost and disadvantages: two packages, `Serilog.AspNetCore` 11.0.1 and `Serilog.Sinks.File` 8.0.0 (both of 04/12/2026, Apache-2.0). That they work with .NET 10, and that a failure stays away from requests, is proved in the first task.
+- Cost and disadvantages: two packages, `Serilog.AspNetCore` 11.0.1 and `Serilog.Sinks.File` 8.0.0 (both of 04/12/2026, Apache-2.0). They work with .NET 10, and a failure of the log stays away from requests (TC-079).
 - Look at it again when: several computers run the system and one place for all logs is needed.
 - Decided by: recommended by AI, accepted by the project owner on 01/01/2027
 
@@ -82,7 +86,8 @@
 - Problem: the minute starts with the first request of a user, and sign-in has its own rules with 5, 20 and 30.
 - Options: A) the rate limiter of ASP.NET Core. B) two small classes with the test clock. C) counters in the database.
 - Decision and reason: B. The windows of A do not start with the first request, and it does not know the sign-in rules. C is not needed, because the project owner accepted counting for each instance.
-- Cost and disadvantages: about 150 lines with tests. After a restart the counters are empty.
+- Why A does not fit, in detail: its fixed window goes on in equal steps, while the next minute of SEC-008 starts only with the next request. It counts a request when it comes in, while SEC-008 counts it only after the session was accepted; a place in a window cannot be given back. And a sign-in counts as failure or success only after the password was checked.
+- Cost and disadvantages: about 410 lines in `RequestLimiter` and `SignInLimiter`, about 320 without comments and blank lines, and their tests. After a restart the counters are empty.
 - Look at it again when: several instances run in real use.
 - Decided by: counting for each instance by the project owner; classes recommended by AI
 
@@ -112,16 +117,16 @@
 - Problem: the assessor should not need a second step.
 - Options: A) a separate step with a script. B) `MigrateAsync` at the start; since EF Core 9 it takes a lock for the whole database.
 - Decision and reason: B for this assignment. It runs first and alone; the setup with its own transaction follows, because EF Core refuses a migration inside another transaction.
-- Cost and disadvantages: the database account may change tables. Microsoft advises to think carefully before using it in production; there, A is the right way.
+- Cost and disadvantages: the database account may change tables. Microsoft advises to think carefully before using it in production; there, A is the right way. The migrations at the start cannot be switched off by a setting. The way back to an earlier version after a migration was never tried (`INFRASTRUCTURE_DESIGN.md`, "Start, update and way back").
 - Look at it again when: the system is to run in production.
 - Decided by: recommended by AI, accepted by the project owner on 01/01/2027
 
 ## D-012 Compose starts the application and the database
 - Status: ACCEPTED on 01/01/2027
 - Requirements: NFR-011, SEC-007
-- Problem: easy start on every computer without installing .NET. The earlier technology selection planned one container, only the database.
+- Problem: easy start on every computer without installing .NET.
 - Options: A) database only, application with `dotnet run`. B) both. A stays possible.
-- Decision and reason: B, because the project owner asked for an easy setup with Docker Compose. A further database for tests is started only on request. This decision replaces that plan.
+- Decision and reason: B, because the project owner asked for an easy setup with Docker Compose. A further database for tests is started only on request.
 - Cost and disadvantages: one Dockerfile. The person who starts it fills in three values instead of the two of NFR-011: currency, Admin password and a password for the database. A database password in the repository would break SEC-007.
 - Look at it again when: a secret store is available.
 - Decided by: Compose by the project owner; two containers recommended by AI
@@ -131,7 +136,7 @@
 - Requirements: FR-003, AC-003.3 to AC-003.10
 - Problem: the criteria describe an Admin who "sets" a status, also wrong and unknown ones.
 - Options: A) `PUT /status` that accepts only SHIPPED and DELIVERED. B) two functions, `ship` and `deliver`.
-- Decision and reason: A, because it follows the words of the criteria. Which moves are legal is decided in one table.
+- Decision and reason: A, because it follows the words of the criteria. Which moves an Admin may make is decided in one table.
 - Cost and disadvantages: the name promises more than is allowed; the refusal names the allowed values.
 - Look at it again when: shipping needs its own data, such as a parcel number.
 - Decided by: recommended by AI, accepted by the project owner on 01/01/2027
@@ -139,9 +144,9 @@
 ## D-014 Tools for load and secrets
 - Status: ACCEPTED on 01/01/2027
 - Requirements: NFR-001, NFR-002, SEC-007
-- Problem: the technology page named no tool for these two checks.
+- Problem: the speed must be measured, and the repository and its history must be searched for secrets.
 - Options: A) a load tool such as k6, and an own search for secrets. B) a small program in `tests/Load`, and gitleaks as a container.
-- Decision and reason: B. The load program needs no new tool and can fill the database. Gitleaks 8.30.1 gets only security corrections from now on, which is enough. The author used it once on 01/01/2027, without an evidence ID; the recorded scan belongs to the verification.
+- Decision and reason: B. The load program needs no new tool and can fill the database. Gitleaks 8.30.1 gets only security corrections from now on, which is enough. The results of both are in `TEST_RESULTS.md`.
 - Cost and disadvantages: the load program is simple and measures only this computer.
 - Look at it again when: a real environment is to be measured.
 - Decided by: recommended by AI, accepted by the project owner on 01/01/2027
@@ -174,7 +179,7 @@
 - Options: A) as before, no page. B) the page in every environment, behind a sign-in. C) the page and the description only in Development, made by the running application.
 - Decision and reason: C. A browser cannot send a token while it opens a page, so B would need a second way to sign in. In every other environment nothing of it is registered, so there is no address that could be left open by mistake. `Microsoft.AspNetCore.OpenApi` comes from the maker of the framework; of Swashbuckle only the page is used.
 - How it is described: each function carries a passive `FunctionDescription`. The usual metadata for a body (`Accepts`) is not used, because it changes the routing: a wrong kind of body would be refused before the sign-in is checked. Limits come from the same settings as the checks, codes from the same `Refusal`.
-- Cost and disadvantages: two packages more in the program, also where they are not used; a new function needs a description, and a test fails if it has none.
+- Cost and disadvantages: two packages more in the program, also where they are not used; a new function needs a description, and a test fails if it has none. `InterfaceDescription` is the largest source file, about 400 lines, and serves only Development.
 - Look at it again when: another team needs the description outside Development. Then it is saved as a file during the release.
 - Decided by: the project owner on 01/01/2027; details recommended by AI
 

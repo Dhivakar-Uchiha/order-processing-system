@@ -20,6 +20,16 @@ ASPNETCORE_ENVIRONMENT=Development
 docker compose up --build --detach
 ```
 
+A variable of the same name in the terminal wins over `.env`. If the page does not appear, look there first.
+
+**Only for a demonstration** two more lines make the steps below independent of the moment in which the job runs. An order then stays PENDING for at least 2 minutes and moves at
+most about 10 seconds later. Take them out again afterwards; the delivered values are 300 and 0.
+
+```text
+JobIntervalSeconds=10
+MinimumOrderAgeSeconds=120
+```
+
 Without Docker, set the variable in the terminal in which you start the application ([SETUP.md](SETUP.md#without-docker)):
 
 ```powershell
@@ -37,35 +47,41 @@ export ASPNETCORE_ENVIRONMENT=Development      # bash
 | Step | Function | Do | Expect |
 |---|---|---|---|
 | 1 | `GET /api/orders` | Execute without a token | 401 `not_signed_in` |
-| 2 | `POST /api/accounts` | `{ "userName": "sample.user", "password": "invented-pass-1" }` | 201 |
+| 2 | `POST /api/accounts` | `{ "userName": "sample.user.1", "password": "invented-pass-1" }`. Take another number each time; a used name gives 409 `user_name_taken` | 201 |
 | 3 | `POST /api/sessions` | The same body. Copy the value of `accessToken` without the quotes | 200 |
 | 4 | **Authorize**, top right | Paste the token without the word Bearer. Authorize, Close | The locks are closed |
 | 5 | `GET /api/products` | Copy `id` and `price` of a product | 200, five sample products |
-| 6 | `POST /api/orders` | `{ "lines": [{ "productId": "<id>", "quantity": 2, "expectedPrice": <price> }] }` and any `Idempotency-Key` | 201, PENDING. The same once more: 200 and the same order |
-| 7 | `POST /api/orders` | The same with another `expectedPrice` and another key | 409 `price_changed` |
-| 8 | `GET /api/orders`, `GET /api/orders/{id}` | `status` PENDING; the `id` of the order | 200 |
-| 9 | `POST /api/orders/{id}/cancel` | Execute twice | 200 CANCELLED, then 409 `wrong_status` |
-| 10 | `POST /api/products` | Any body | 403 `not_allowed`: a customer is no Admin |
-| 11 | `POST /api/orders` | Place a further order with a new key, for the Admin | 201 |
-| 12 | `POST /api/sessions` | `admin` and the `AdminPassword` from `.env`. **Authorize**: Logout, then paste the new token | 200 |
-| 13 | `POST /api/products`, then `PUT .../price`, `POST .../deactivate`, `POST .../reactivate` | `{ "name": "Sample lamp", "price": 19.90 }`, then its `id` and `{ "price": 21.50 }` | 201, then 200 each time |
-| 14 | `PUT /api/orders/{id}/status` | `{ "status": "SHIPPED" }` with the order of step 11, at once | 409 `wrong_status`, because the job has not moved it yet |
-| 15 | the same | After the job has run, at most 5 minutes later: `SHIPPED`, then `DELIVERED` | 200 each time |
+| 6 | `POST /api/orders` | `{ "lines": [{ "productId": "<id>", "quantity": 2, "expectedPrice": <price> }] }` and the `Idempotency-Key` `order-1`. Copy the `id` of the order | 201, PENDING |
+| 7 | the same | Execute once more, with the same key | 200 and the same `id`: no second order |
+| 8 | `POST /api/orders/{id}/cancel` | The `id` of step 6, directly after step 7. Execute twice | 200 CANCELLED, then 409 `wrong_status` |
+| 9 | `POST /api/orders` | Another `expectedPrice` and the key `order-2` | 409 `price_changed` |
+| 10 | `GET /api/orders`, `GET /api/orders/{id}` | `status` CANCELLED; the `id` of step 6 | 200 |
+| 11 | `POST /api/products` | Any body | 403 `not_allowed`: a customer is no Admin |
+| 12 | `POST /api/orders` | The body of step 6 and the key `order-3`: a second order, for the Admin. Copy its `id` | 201, PENDING |
+| 13 | `POST /api/sessions` | `admin` and the `AdminPassword` from `.env`. **Authorize**: Logout, then paste the new token | 200 |
+| 14 | `PUT /api/orders/{id}/status` | `{ "status": "SHIPPED" }` with the `id` of step 12, at once | 409 `wrong_status`, `currentStatus` PENDING: the job has not moved it yet |
+| 15 | `GET /api/orders/{id}` | The `id` of step 12, again and again until the job has moved it | 200, at last PROCESSING |
+| 16 | `PUT /api/orders/{id}/status` | `SHIPPED`, then `DELIVERED` | 200 each time |
+| 17 | `POST /api/products`, then `PUT .../price`, `POST .../deactivate`, `POST .../reactivate` | `{ "name": "Sample lamp", "price": 19.90 }`, then its `id` and `{ "price": 21.50 }` | 201, then 200 each time |
 
 Good to know:
 
+- **409 `wrong_status` at another step** is no failure. The job was faster or has not run yet: `currentStatus` shows where the order stands. With the delivered values this can happen at the steps 8 and 14,
+  because the job runs every 5 minutes and takes every PENDING order. Then place a new order with a new key. Step 15 takes at most 5 minutes.
 - A session ends after 5 minutes without a request. Then every function answers 401: sign in again and repeat step 4.
 - The page checks some values itself, for example `page` 0, and marks the field red without sending anything. Use PowerShell or bash to see the answer of the system.
 - After 10 successful sign-ins for one user name in 15 minutes the next one gets 429 ([Limits](#limits)).
-- Use invented data only. For the delivered state remove the line from `.env` and run `docker compose up --detach`.
+- Use invented data only. For the delivered state remove all lines of step 1 from `.env` and run `docker compose up --detach`.
 
 ## General rules
 
-- **Body**: JSON with `Content-Type: application/json`, at most 262,144 bytes. Unknown and double fields are refused.
+- **Body**: JSON with `Content-Type: application/json`, at most 262,144 bytes. Unknown and duplicate fields are refused.
 - **Session**: every function except sign-up and sign-in needs `Authorization: Bearer <accessToken>`.
 - **Times** are in UTC, **amounts** have two decimals.
-- **Reference number**: every answer has a new `X-Reference-Number`. The logs hold the same number.
-- **Pages**: `page` from 1 and `pageSize` from 1 to `MaxPageSize`. A page after the last one is empty.
+- **Reference number**: every answer of the application has a new `X-Reference-Number`. The logs hold the same number. The web server itself answers a request that is no valid HTTP (400), a too long address (414)
+  or too large headers (431). These answers have no number and no body of the form below.
+- **Pages**: `page` from 1 and `pageSize` from 1 to `MaxPageSize`. A page after the last one is empty. `total` and the entries are read one after the other. If orders change in between, they can differ by these orders.
+- **Methods**: only those that are named here. Every other one, also `HEAD`, is answered like an unknown address: 404, and never 405.
 
 The examples below leave out the headers. Complete requests for PowerShell and bash are in the [README](../../README.md#try-it).
 
@@ -113,7 +129,7 @@ A product:
 | Function | Who | Body | Answer |
 |---|---|---|---|
 | `GET /api/products?page=1&pageSize=20` | signed in | none | 200 page. Customers see the active products, the Admin all |
-| `POST /api/products` | Admin | `{ "name": "Sample lamp", "price": 19.90 }` | 201 product |
+| `POST /api/products` | Admin | `{ "name": "Sample lamp", "price": 19.90 }` | 201 product. No `Location`, because no function reads one product |
 | `PUT /api/products/{id}/price` | Admin | `{ "price": 21.50 }` | 200 product |
 | `POST /api/products/{id}/deactivate` | Admin | none | 200 product. It can no longer be ordered; old orders stay as they are |
 | `POST /api/products/{id}/reactivate` | Admin | none | 200 product |
@@ -136,7 +152,9 @@ Name: 1 to 100 characters. Price: 0.01 to 99,999.99 with at most two decimals. R
 { "lines": [{ "productId": "01a2d092-864c-7008-b8a7-4a7c4b315f50", "quantity": 2, "expectedPrice": 24.90 }] }
 ```
 
-201, or 200 with the first order if the same order was already sent with this key:
+201 with the header `Location: /api/orders/{id}`. If the same order was already sent with this key: 200 with the first order, and no `Location`.
+
+Save the key before you send the order, and use it again only to repeat this order. A new order gets a new key.
 
 ```json
 {
@@ -211,7 +229,7 @@ The form is Problem Details (RFC 9457), `application/problem+json`. Programs rea
 | 401 | `not_signed_in` | No valid session | |
 | 401 | `sign_in_failed` | User name or password is wrong. The answer does not say which | |
 | 403 | `not_allowed` | The role does not allow this | |
-| 404 | `not_found` | Unknown address or ID, or a record of somebody else | |
+| 404 | `not_found` | Unknown address, method or ID, or a record of somebody else | |
 | 409 | `price_changed` | The expected price is no longer right | `products` with `productId`, `currentPrice`, `currency` |
 | 409 | `product_not_active` | The product can no longer be ordered | `products` with `productId` |
 | 409 | `request_key_reused` | The key was used for another order | |
@@ -237,5 +255,6 @@ The form is Problem Details (RFC 9457), `application/problem+json`. Programs rea
 | Sign-ups from one address | 10 in 15 minutes | 429 until the oldest one is 15 minutes old |
 
 Wrong passwords never count as successful sign-ins, so nobody can use up this limit for somebody else. `Retry-After` names the seconds to wait.
+Docker can show all callers with one address. Then the two limits for an address count all of them together.
 
 A body above 2 MB, or one that is refused before it is read, can end in a broken connection instead of an answer.

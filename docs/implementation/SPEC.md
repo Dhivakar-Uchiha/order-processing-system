@@ -5,8 +5,8 @@ A short map for developers and AI agents who change this system. It describes th
 
 ## In one paragraph
 
-One ASP.NET Core process serves a JSON API and runs a background job. One PostgreSQL database holds all state. Every change is one transaction that also writes its audit entry.
-The guarantees for operations at the same moment come from the database: conditional updates, row locks in a fixed order, unique rules and one advisory lock.
+One ASP.NET Core process serves a JSON API and runs a background job. One PostgreSQL database holds all state. Every change is one transaction. A change of a status or a product, a sign-up and a sign-in
+also write their audit entry in it. The guarantees for operations at the same moment come from the database: conditional updates, row locks in a fixed order, unique rules and an advisory lock for the job. Further advisory locks keep the queue for a product fair.
 
 ## Business behaviour
 
@@ -49,11 +49,16 @@ Failures and successes of a name are counted apart.
 
 1. Look for an order with the same request key. An equal one is the answer; a different one is refused.
 2. Check the limits from the settings.
-3. Lock the products with `FOR SHARE`, in the order of their IDs.
+3. Take the shared queue locks of the products (`pg_advisory_xact_lock_shared`, 128 numbers, in their order), then lock the products with `FOR SHARE`, in the order of their IDs.
 4. Unknown, inactive, or another price: refuse. Before that, look once more for the key.
-5. Save order and lines. If the unique rule for the key is hit, start once more at 1.
+5. Save order and lines, without an audit entry: the order is the record. If the unique rule for the key is hit, start once more at 1.
+
+**Change a product** (`Products/ProductCatalog.cs`): take the exclusive queue lock of the product, then the row with `FOR UPDATE`. The queue lock only makes the queue fair: a change waits for the orders that were being saved when it asked, and later orders wait behind it. The row lock is the guarantee.
 
 **Cancel and change the status**: `UPDATE ... WHERE id = ... AND status = <expected>`. If no row was changed, a second reading finds the reason: 404 or 409.
+
+**Audit log** (`Audit/AuditEntry.cs`, SEC-006): changes of a status, products created or changed, sign-ups, sign-ins, the first Admin, refused sign-ins, refused access, and the first request of a minute above the request limit.
+A change and its entry are saved together. A refusal stands even if its entry cannot be written; the system log then has `audit_entry_not_written`.
 
 **Background job**: wait until the next start is due, open a connection without the pool, take the advisory lock, claim the start in `job_state`, then move batches of 1,000 orders,
 each in its own transaction. Only orders that existed at the start are moved, so a run always ends. At a stop it finishes the open batch.
@@ -64,18 +69,19 @@ each in its own transaction. Only orders that existed at the start are moved, so
 
 - Take the time from `TimeProvider`, never from `DateTime.UtcNow`. The tests move the clock.
 - Lock several rows always in the order of their IDs.
-- Write a change and its audit entry in the same transaction.
+- Write a change of a status, a product or an account and its audit entry in the same transaction. Placing an order has no entry.
 - A refusal is a normal result (`Refusal`) and not an exception. Its status stands only in `Refusal.cs`.
 - A log entry has fixed fields (`Platform/Logging/SystemLog.cs`). Never log a body, name, address, token or the text of a failure.
 - A new function names its permission. Without one it is closed for everybody.
 - A new function needs a `.Describe(...)` with its answers and refusals. Do not use `.Accepts<T>()`: it changes the routing, so a wrong body would be refused before the sign-in is checked.
 - A new setting goes into `AppSettings.cs`, `compose.yaml`, `.env.example` and [CONFIGURATION.md](CONFIGURATION.md).
-- Warnings are errors. `dotnet format` must find nothing.
+- Warnings are errors, except the ones about weaknesses in packages (`NU1900` to `NU1904`). `dotnet format` must find nothing.
 
 ## Constraints
 
 - PostgreSQL 18, no other database. Read committed, 5 seconds for a lock, 30 for a statement.
 - Request and sign-in limits live in the memory of one instance; everything else may run several times on one database.
+- The requests of one instance use at most 80 connections, if the connection string names no other number.
 - Times are kept in microseconds, as PostgreSQL does.
 
 ## Tables

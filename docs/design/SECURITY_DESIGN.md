@@ -2,7 +2,7 @@
 
 | Version | Status | Approved on | Author and project owner |
 |---|---|---|---|
-| 3 | Approved | 01/01/2027 | Dhivakar Sathiyamoorthi |
+| 4 | Approved | 01/01/2027 | Dhivakar Sathiyamoorthi |
 
 The approved values stand in the requirements. This page says how they are kept.
 
@@ -51,7 +51,7 @@ The approved values stand in the requirements. This page says how they are kept.
   sessions go on. Checks that are still running take a place here too. While this limit holds, a wrong password gets 429 as well, unlike for an unknown name. This shows
   that the name exists, which sign-up shows anyway (R-008), and that it was used often (D-018).
 - **An old token in the header** is not looked at during sign-in and sign-up.
-- **Source**: the network address of the connection; a header that names another one is ignored. It stays in memory only.
+- **Source**: the network address of the connection; a header that names another one is ignored. Of an IPv6 address only the network counts (the first 64 bits), because one caller can use all addresses of it. It stays in memory only.
 - **Removal**: a timer runs once a minute, also when nobody calls. It removes every address and every typed name whose last attempt is 15 minutes
   old, because no rule of SEC-014 looks back further. So an address is gone at the latest about 16 minutes after its last attempt, well inside the
   30 minutes of A-012. The limit for each source keeps the number of names small.
@@ -77,9 +77,9 @@ sequenceDiagram
 
 ## Passwords
 
-- Argon2id, version 19: 19 MiB, 2 rounds, 1 lane, 16 random bytes of salt, 32 bytes of hash (D-006).
+- Argon2id, version 19: 19 MiB, 2 rounds, 1 lane, 16 random bytes of salt, 32 bytes of hash (D-006). The password goes in as UTF-16, as the library takes a text. That changes nothing for the protection; another program would have to do the same to check these hashes.
 - Stored as one text that names algorithm, parameters, salt and hash. Compared in constant time.
-- At most 4 hashes run at once, so at most about 76 MiB. Further ones wait. Time for one hash: not measured yet.
+- At most 4 hashes run at once, so at most about 76 MiB. Further ones wait. Time for one hash: `TEST_RESULTS.md`, "Speed".
 - Parameters rise later by writing new accounts with the new ones; the stored text says which ones to use for a check.
 - The password is in memory only for the request. It is in no log, no error and no message.
 
@@ -108,7 +108,8 @@ Checks at each request except sign-in and sign-up, in this order:
    ago, and returns the stored role. No row: 401. It cannot revive an ended session, and a late older request never moves the stored time back. If the statement
    itself fails, the answer is 503 or 500, never 401.
 
-   **Only now the request counts.** If the session was accepted, the place is confirmed. The first confirmed request starts the minute, at the moment it came in. If the
+   **Only now the request counts.** If the session was accepted, the place is confirmed. The first confirmed request starts the minute, at the moment it came in. A request that came in
+   during a minute that is over when it is confirmed belongs to that minute, so it uses up no place of the next one. If the
    session has ended or could not be checked, the place is given back and leaves no trace: no count and no start of a minute, because SEC-008 speaks of a signed-in
    user. Places that are not confirmed yet are taken, so many requests at once cannot pass the limit. If such places alone fill the limit, a further
    request gets 429 with 1 second to wait and no audit entry; this too is an **addition**, to SEC-008. When the owner has used up the minute, a request with an ended session gets 429 instead of 401; it
@@ -167,13 +168,13 @@ session, else 404.
 | What is attacked | How | Protection | Test case |
 |---|---|---|---|
 | Passwords | Guessing, many names, many requests at once | Limits with counting before the check, slow hash | Criteria of SEC-014 and SEC-011 |
-| List of users | Different answers or times at sign-in | Same answer, dummy hash. Sign-up does show a taken name (R-008) | Criteria of SEC-015 |
+| List of users | Different answers or times at sign-in | Same answer, dummy hash. Exceptions: sign-up shows a taken name (R-008), and so does the limit for successful sign-ins while it holds (D-018) | Criteria of SEC-015 |
 | Session | Invented, changed or old token | Signature, one algorithm, hashed session number, session record | Criteria of SEC-001, SEC-012, SEC-016 |
 | Orders of others | Another order ID | Owner in the query, same 404 | Criteria of SEC-003 |
 | Admin rights | Calling an Admin function, sending a role | Permission for each function, unknown fields are refused, stored role | Criteria of SEC-002 and SEC-016 |
 | Price | Sending a lower price | Only compared, never used (BR-019) | AC-001.7 |
 | Database | SQL inside a value | Parameters only, no text put together | Input with SQL signs is stored as text |
-| Availability | Large or many requests | 256 KB, limits of lines and pages, 120 requests in a minute, waiting at most 5 seconds for a lock | Criteria of SEC-004 and SEC-008 |
+| Availability | Large or many requests | 256 KB, limits of lines and pages, 120 requests in a minute, waiting at most 5 seconds for each lock and 30 for a command, then 503 `try_again`; a fair queue, so that many orders cannot hold up a price change or a deactivation (D-002) | Criteria of SEC-004 and SEC-008 |
 | Internals | Provoked errors | One place for errors, reference number only | Criteria of SEC-005 |
 | Logs | Reading secrets or persons in them | Fixed list of fields; no bodies, queries or addresses; details of database errors are off | Criteria of SEC-017 |
 | Log of the database itself | PostgreSQL writes the values of a refused row, for example a taken user name or a password hash | Every database of this project runs with `log_error_verbosity=terse` and `log_min_error_statement=panic`; the guide names both for an own PostgreSQL, because the application has no right to set them | Cause both errors, then search the log of the database |
@@ -192,16 +193,20 @@ differ from the usual proposal (no MFA, no recovery, 60 minutes) are in the requ
 ## Limits and later
 
 - **No encryption on the way**: the local setup uses HTTP and is reachable only from the own computer. Before real use a server with TLS must stand in front.
+- **The time of an answer** can differ between an order of somebody else and an unknown one, because only the first writes an audit entry (SEC-006). Text and status are the same. Nobody can guess
+  an order ID, so this helps only somebody who already has one.
 - **Behind a server in front** (proxy) all callers would share its address, and the limits for a source would hit everybody. Then the application must read the
   forwarded address (`X-Forwarded-For`), but only from the address of this one known server; else every caller could invent an address. Locally there is none,
   so such headers are ignored.
 - **A stolen token** works until the session ends, because there is no sign out.
 - **A lost or known Admin password** cannot be replaced (R-011, SEC-009).
-- **Sign-in of the Admin can be slowed down** by somebody who enters wrong passwords for `admin`: then one attempt in 30 seconds is checked. Whoever
-  goes on can take this attempt each time, so the Admin can be kept out for as long as the attack lasts. From one address it ends earlier, because of the limit for a source. An open session goes
-  on. The project owner accepted this on 01/01/2027 for the local assignment ("Accept documented Admin login availability limitations", recorded decision).
+- **Sign-in of any account can be slowed down**, the one of the Admin and of each customer, by somebody who enters wrong passwords for its user name: then one attempt in 30 seconds is checked. Whoever
+  goes on can take this attempt each time, so the account can be kept out for as long as the attack lasts. From one address it ends earlier, because of the limit for a source. An open session goes
+  on. For the Admin the project owner accepted this on 01/01/2027 for the local assignment; for customers it is the risk R-006.
+- **Whoever has the password of `order_app`** can change every row, audit entries too, because this account owns the tables. Before real use the migrations need an account of
+  their own, and the application gets only the rights that it needs, for the audit log without `UPDATE` and `DELETE`.
 - **Leaked passwords** are not looked up in a list, and there is no MFA.
 - **If the clock of the computer is set back**, open sessions can last longer by this time. The limits are not affected, because they use a stopwatch.
-- **With several instances** the limits are weaker (A-014). In Docker on Windows all callers seem to come from one address (R-009).
+- **With several instances** the limits are weaker (A-014). In Docker on Windows all callers can seem to come from one address (R-009).
 - **PDPA compliance review before real use**: how long accounts (A-002), orders (A-004), the audit log (A-010) and the system log (A-018) are
   kept, and the use of network addresses in memory (A-012). No data goes to another country or to another company.

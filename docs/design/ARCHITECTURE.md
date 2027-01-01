@@ -2,7 +2,7 @@
 
 | Version | Status | Approved on | Author and project owner |
 |---|---|---|---|
-| 2 | Approved | 01/01/2027 | Dhivakar Sathiyamoorthi |
+| 3 | Approved | 01/01/2027 | Dhivakar Sathiyamoorthi |
 
 ## 1. Summary
 
@@ -16,7 +16,7 @@ saved. There is no message broker, no cache and no separate lock service, becaus
 | Force | Source ID | Effect on the design |
 |---|---|---|
 | A cancellation and the job meet on one order | BR-003, S-09, S-11 | Conditional update in the database, not a check in the program |
-| A price change or a deactivation during an order | BR-014, BR-019 | Product rows are locked for reading until the order is saved |
+| A price change or a deactivation during an order | BR-014, BR-019 | Product rows are locked for reading until the order is saved. A queue lock before it lets a waiting change have its turn (D-002) |
 | One job run at a time, one start in each interval, several instances | BR-012, NFR-004 | A lock and the time of the last start are in the database |
 | A change and its audit entry belong together | BR-016 | Same transaction |
 | The token is signed, but the session can end after 5 minutes | SEC-001, SEC-012 | A session record is checked at each request |
@@ -29,7 +29,7 @@ Workload: 100,000 orders, 20 callers at once and 10,000 orders for one run are *
 
 | Option | What it costs | Judgement |
 |---|---|---|
-| Simple layers for the whole application | Rules of accounts, products and orders mix | Works, but the walkthrough and later changes get harder |
+| Simple layers for the whole application | Rules of accounts, products and orders mix | Works, but later changes get harder |
 | **Modular monolith** | One test must watch the rules between the areas | **Chosen (D-001)**: one deployment, one transaction, clear areas |
 | Services for orders, products and accounts | Network, partial failures, no common transaction for BR-014 and BR-016 | Rejected: no requirement asks for separate scaling or teams |
 
@@ -75,7 +75,7 @@ flowchart TD
 request as an account ID and a role; Orders does not know the Accounts module. The setup does not write into tables of a module either: it asks
 Accounts for the first Admin and Products for the sample products. The database context is in Platform and names no table; each module
 registers its own. **Foreign keys** between modules are allowed: the database must refuse an order without its customer or product, and only the mapping classes name
-the other type for this. **Check**: a unit test reads the source files and fails if a table of another module or a forbidden namespace is used.
+the other type for this. **Check**: a unit test reads the compiled code and the source files, and fails if a table of another module or a forbidden namespace is used.
 
 Folder structure: `SOFTWARE_DESIGN.md`, section "Project structure".
 
@@ -115,8 +115,9 @@ sequenceDiagram
     O-->>C: same lines: 200 with the first order. Other lines: 409
   else new
     O->>O: limits of the settings
+    O->>D: shared queue lock for each product
     O->>D: read the products FOR SHARE, in the order of their ID
-    A->>D: new price for one of them (waits)
+    A->>D: new price for one of them (waits, and later orders wait behind it)
     O->>O: known? active? expected price = current price?
     alt a price differs
       O->>D: with a key: has the same request been saved meanwhile? then 200 with that order
@@ -183,7 +184,7 @@ See `DATABASE_DESIGN.md`: eight tables, their constraints, indexes, transactions
 
 Fields, types and examples: `SOFTWARE_DESIGN.md`, section "API contracts". Every function can also answer 400 for a request that cannot be read, 413 above
 256 KB, 415 for a body that is not JSON by its type, 503 if the database is not available or the operation should be tried again, and 500 with a reference
-number. Every function except the first two can also answer 401 and 429. An ID that is not a UUID is answered like an unknown one: 404. How each wrong value is
+number. Every function except the first two can also answer 401 and 429. An ID that is not a UUID is answered like an unknown one: 404. So is a known address with another method, for example `DELETE` or `HEAD`: 404, not 405. How each wrong value is
 refused: `SOFTWARE_DESIGN.md`, "Reading a request".
 
 | Operation | Caller | Success | Refusals (status, code) | Repeated |
@@ -194,7 +195,7 @@ refused: `SOFTWARE_DESIGN.md`, "Reading a request".
 | `POST /api/products` | Admin | 201 | 400 `invalid_input`; 403 `not_allowed` | A second product (A-020) |
 | `PUT /api/products/{id}/price` | Admin | 200 | 400 `invalid_input`; 403 `not_allowed`; 404 `not_found` | No change, no second audit entry |
 | `POST /api/products/{id}/deactivate`, `/reactivate` | Admin | 200 | 403 `not_allowed`; 404 `not_found` | No change, no error |
-| `POST /api/orders` | Customer | 201; 200 for a repeated key | 400 `invalid_input`, `unknown_product`; 403 `not_allowed`; 409 `product_not_active`, `price_changed`, `request_key_reused` | With a key: the first order. Without: a second one |
+| `POST /api/orders` | Customer | 201 with the header `Location`; 200 without it for a repeated key | 400 `invalid_input`, `unknown_product`; 403 `not_allowed`; 409 `product_not_active`, `price_changed`, `request_key_reused` | With a key: the first order. Without: a second one |
 | `GET /api/orders/{id}` | Customer (own), Admin | 200 | 404 `not_found`, also for an order of somebody else | Same answer |
 | `GET /api/orders?status=&page=&pageSize=` | Customer (own), Admin (all) | 200, a page with the total number | 400 `invalid_input` | Same answer |
 | `POST /api/orders/{id}/cancel` | Customer (own) | 200 | 403 `not_allowed` (Admin); 404 `not_found`; 409 `wrong_status` | 409 `wrong_status` with CANCELLED |
@@ -219,7 +220,8 @@ One split everywhere: 400 means that the request itself is wrong, 409 that it do
 | FR-008 the same request gets the same order | The second request finds no key, the first is saved, the price changes or the product is deactivated, the second sees the new state | The key is looked up once more before such a refusal | Both show the first order | Price change between two equal requests |
 | BR-012 one run, one start in each interval | Two instances reach the due time together | Job lock (`pg_try_advisory_lock`) and `last_started_at` in the database | Skipped run in the system log | Two instances, one database |
 | BR-012 a failed run holds up nobody | A batch fails, and the connection goes back to the pool with the lock | Own connection without the pool, closed in every case | The next run works | Failed batch, then a run on another instance |
-| BR-018 complete or refused | Two operations wait for each other | Locks in the order of the ID, short transactions, at most 5 seconds for each lock and 30 for a command, at most 3 repetitions after a deadlock | 503 `try_again` | Forced failure on each attempt |
+| BR-018 complete or refused | Two operations wait for each other | Locks in a fixed order (queue locks by their number, then rows by their ID), short transactions, at most 5 seconds for each lock and 30 for a command, at most 3 repetitions after a deadlock | 503 `try_again` | Forced failure on each attempt |
+| BR-018 a change of a product gets its turn | Orders for one product arrive without a pause, and each new share lock passes the waiting change, until its command ends after 30 seconds | A queue lock before the row lock: shared for an order, exclusive for a change. It is only for the fair queue; the row lock stays the guarantee | The change waits only for orders that were being saved when it asked; later orders wait behind it | An order held open, a change that waits, then a second order |
 | SEC-012 an ended session stays ended | A late request extends a session that has just ended; or the times are made longer and the application starts again | `UPDATE sessions ... WHERE` still inside both times; at the start, sessions that ended under the old times are deleted | 401 | Request at the limit; restart with longer times |
 | SEC-012 a session does not end too early | Two requests of one session, the older one is saved last | The later time is kept (`GREATEST`) | Nothing | Older request released last |
 
@@ -261,12 +263,13 @@ Login and access: `SECURITY_DESIGN.md`, with a place for SEC-001 to SEC-017. Tru
 
 Locally: `docker compose up` starts two containers, the application and the database (D-012). Without Docker, `dotnet run` with any PostgreSQL 18
 works, because the connection is a setting. The application brings its tables up to date at the start (D-011). Going back: start the
-earlier version; migrations only add in this project. Details: `INFRASTRUCTURE_DESIGN.md`. There is no deployment to the internet or to a cloud.
+earlier version; migrations only add in this project. This way back was not tried. Details: `INFRASTRUCTURE_DESIGN.md`. There is no deployment to the internet or to a cloud.
 
 ## Scalability and reliability
 
-- **First limit**: the database, because each request also writes the time of the last request into the session. Measured values: `TEST_RESULTS.md`.
+- **First limit**: probably the database, because each request also writes the time of the last request into the session. This is an assumption; only the times of the answers were measured (`TEST_RESULTS.md`).
 - **Several instances** work for orders, products, sessions and the job. Only the limits on requests and sign-in count for each instance (A-014).
+  Each instance has its own pool of at most 80 connections (`DATABASE_DESIGN.md`, "Transactions").
 - **Clocks**: instances compare times with the database rows, so their clocks must agree. On one computer they do.
 - **Crash**: a transaction is complete or gone. Saved orders survive a restart (NFR-003); the data is on a volume.
 - **Backup**: not part of the assignment. Before real use a backup and a tried restore are needed.
@@ -280,7 +283,7 @@ earlier version; migrations only add in this project. Details: `INFRASTRUCTURE_D
 | FR-003, BR-001, BR-002 | Orders, `ChangeStatus`; section 6 |
 | FR-004, BR-012, NFR-009 | Orders, `PendingOrdersJob` and `JobTimer` |
 | FR-006, BR-003 | Orders, `CancelOrder` |
-| FR-007, NFR-006, NFR-011 | Files of the repository: `AI_USAGE.md`, `README.md`; written in the documentation phase |
+| FR-007, NFR-006, NFR-011 | Files of the repository: `AI_USAGE.md`, `README.md` |
 | FR-008, BR-011 | Orders, `CreateOrder`; unique rule for customer and key |
 | FR-009 to FR-011, BR-008, BR-009, BR-015 | Products |
 | BR-013, BR-020, BR-021 | Platform, `AppSettings` and `Currencies`; Start, `SystemSetup` |
@@ -314,10 +317,10 @@ earlier version; migrations only add in this project. Details: `INFRASTRUCTURE_D
 
 ## 14. Risks and unverified points
 
-- Nothing here is built or measured yet. NFR-001, NFR-002 and the time of one password hash are open until the tests.
-- The author tried the SQL rules of section 9 on PostgreSQL 18.7 on 01/01/2027 in a temporary schema: cancel against job in both orders, price change
-  and deactivation against an order, two orders with the same products, the job lock, and batches of 1,000. They behaved as described. This trial
-  has **no evidence ID** and proves nothing about the application; the tests of NFR-007 must show the same with recorded evidence.
-- Docker on Windows shows all callers with one network address. The limits for a source then count all of them together (R-009). The guide says so.
+- The values for NFR-001, NFR-002 and the time of one password hash are in `TEST_RESULTS.md`, "Speed". They were measured on one computer and promise nothing for another one.
+- The rules of section 9 are tested on a real PostgreSQL 18, where the test itself brings about the conflicting moment (NFR-007). Which case fails without which
+  protection: `TEST_PLAN.md`, section 4.
+- Docker on Windows can show all callers with one network address; this was not checked. The limits for a source then count all of them together (R-009).
+  `TROUBLESHOOTING.md` and `CONFIGURATION.md` say so.
 - Three values must be filled in before the first start with Compose: the two of NFR-011 and a password for the database (D-012).
-- The first task proves that the chosen packages work together on this computer.
+- Only Windows 11 with Docker Desktop was tried.

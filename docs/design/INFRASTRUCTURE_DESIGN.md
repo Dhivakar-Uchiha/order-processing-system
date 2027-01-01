@@ -2,13 +2,13 @@
 
 | Version | Status | Approved on | Author and project owner |
 |---|---|---|---|
-| 2 | Approved | 01/01/2027 | Dhivakar Sathiyamoorthi |
+| 3 | Approved | 01/01/2027 | Dhivakar Sathiyamoorthi |
 
 Only a local setup is built. There is no cloud, no server on the internet and no cost.
 
 ## Workload
 
-Real numbers are unknown. Assumed: 100,000 stored orders and 20 callers at once (NFR-001). One computer is enough for that; it is measured before it is called met.
+Real numbers are unknown. Assumed: 100,000 stored orders and 20 callers at once (NFR-001). One computer is enough for that; the measured values are in `TEST_RESULTS.md`, "Speed".
 
 ## Environments
 
@@ -42,8 +42,8 @@ The volume of the database is mounted at `/var/lib/postgresql`, the place that t
 **Accounts of the database**: the image needs a password for the administrator `postgres` at its first start, so Compose hands it `DB_PASSWORD`. A script
 in `/docker-entrypoint-initdb.d` (`docker/db/01_order_app.sh`; `.gitattributes` keeps its line ends as LF, because it would not run with the ones of Windows) then runs once: it creates `order_app` with this password, which owns only the database of this project and is no
 administrator, and as its last step it removes the password of `postgres` (`ALTER ROLE postgres PASSWORD NULL`). After that nobody can sign in as
-administrator over the network. `POSTGRES_HOST_AUTH_METHOD=trust` is never used. The author tried this order once with `postgres:18.7` in a container that
-was removed afterwards: `order_app` could work, the administrator was refused. The recorded check follows in the tests. The test database uses its
+administrator over the network. `POSTGRES_HOST_AUTH_METHOD=trust` is never used. A test checks that
+`order_app` can work and that the administrator is refused over the network (TC-081). The test database uses its
 administrator, because tests create and remove databases.
 
 ## Configuration and secrets
@@ -72,7 +72,7 @@ Azure Key Vault with a managed identity, not from a file.
 
 1. `docker compose up --build`. Compose waits until the database answers, then starts the application.
 2. The application checks its settings, brings the tables up to date, creates what is missing, and then opens its port.
-3. New version: the same command. Way back: check out the earlier version and start it again; migrations only add.
+3. New version: the same command. Way back: check out the earlier version and start it again; migrations only add. This way was never tried. It works only if the earlier version can live with the new tables: a new column must be allowed to be empty or have a default. The migrations at the start cannot be switched off.
 4. `docker compose down` keeps the data. `docker compose down --volumes` deletes them for good; the guide warns about it.
 
 ## Observability
@@ -88,11 +88,12 @@ Azure Key Vault with a managed identity, not from a file.
 |---|---|---|
 | Application | No connection | Compose starts it again (`restart: on-failure`, at most 5 times, so that a wrong setting does not repeat for ever) |
 | Database | 503 | The application connects again by itself |
+| One instance is frozen but not ended, for example a paused container, in the middle of a run | Only who cancels an order of the open batch gets 503 `try_again`. The other instances write `job_skipped`, "another run works" | Its connection stays open and keeps the lock of the job. The run goes on when the instance does; if it does not, a person ends it, which frees the lock |
 | Computer | Nothing | `docker compose up`; the data are on the volume |
 | Volume lost | Empty system | No backup exists. Before real use: a daily backup and a tried restore |
 
 ## Before real use
 
 Not planned now: TLS in front of the application together with the rule for forwarded addresses (`SECURITY_DESIGN.md`, "Limits and later"), a short TCP keepalive, so
-that the lock of the job also becomes free when a whole computer disappears from the network, a secret store, migrations as a separate step, backup, a private network for the database, and the PDPA compliance
+that the lock of the job also becomes free when a whole computer disappears from the network, a time limit for idle connections of the job, so that a frozen instance cannot keep this lock, a secret store, migrations as a separate step, backup, a private network for the database, a database account for the application that does not own the tables, and the PDPA compliance
 review. Any deployment, network rule or key for a live system needs a review by a person first.
