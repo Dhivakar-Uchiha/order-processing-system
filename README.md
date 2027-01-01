@@ -1,65 +1,69 @@
 # Order Processing System
 
-A backend for an online shop. Customers place orders with several products, follow them, list them and cancel them while they are still
-PENDING. A background job moves PENDING orders to PROCESSING every 5 minutes. An Admin ships and delivers orders and looks after the products.
+Backend of an online shop: customers place, follow and cancel orders, a background job moves them forward, and an Admin ships them.
 
-Built with .NET 10, ASP.NET Core, Entity Framework Core and PostgreSQL 18. One application, one database, both in containers.
+**.NET 10 · ASP.NET Core · Entity Framework Core · PostgreSQL 18 · Docker**
 
-- [Start](#start)
-- [Try it](#try-it)
-- [All functions](#all-functions)
-- [Refusals](#refusals)
-- [Settings](#settings)
-- [Tests](#tests)
-- [Operation](#operation)
-- [Structure and design](#structure-and-design)
-- [Additions and limits](#additions-and-limits)
+| Verified result | Value |
+|---|---|
+| Automatic tests | 218 of 218 passed, 0 skipped |
+| Planned test cases | 126 of 126 automatic cases passed, 4 manual checks belong to the project owner |
+| Response time, 95 of 100 requests, 100,000 orders, 20 callers | at most 73 ms for each operation (limit 300 ms) |
+| Background job, 10,000 orders in one run | 5.18 s (limit 60 s) |
 
-## Start
+Measured on one developer computer. Details and conditions: [TEST_RESULTS.md](docs/implementation/TEST_RESULTS.md).
 
-You need [Docker](https://docs.docker.com/get-docker/) with Compose, and Git. The [.NET SDK 10](https://dotnet.microsoft.com/download) is only needed for the tests.
+**Contents**: [What it does](#what-it-does) · [Quick start](#quick-start) · [Try it](#try-it) · [Architecture](#architecture) · [Decisions](#key-decisions) · [Security](#security) · [API](#api) · [Tests](#tests) · [Structure](#project-structure) · [Documents](#documents) · [Limits](#known-limits-and-next-steps)
 
-1. Get the code and go into its folder.
+## What it does
 
-2. Copy the example of the settings.
+- **Customers** sign up, see products, place orders with several products, read and list their own orders, and cancel them while they are PENDING.
+- **The background job** moves PENDING orders to PROCESSING every 5 minutes, once for the whole system, even with several instances.
+- **The Admin** ships and delivers orders, and looks after products and prices.
+- **Every change** is saved together with its entry in the audit log, or not at all.
+
+The business aim: no order is lost, placed twice, charged at a price that the customer did not see, or cancelled after work on it has begun.
+
+## Quick start
+
+You need [Docker](https://docs.docker.com/get-docker/) with Compose, and Git.
+
+1. Clone the repository, go into its folder, and copy the example of the settings. This works in PowerShell and in bash:
 
    ```bash
    cp .env.example .env
    ```
 
-   This works in PowerShell and in bash. Git ignores the file `.env`. Never commit it.
-
-3. Open `.env` and fill in the three values that have no default:
+2. Open `.env` and fill in the three values that have no default. Git ignores this file; never commit it.
 
    | Name | Value |
    |---|---|
-   | `CurrencyCode` | The currency of all prices, for example `INR` or `SGD`. It is fixed with the first start |
-   | `AdminPassword` | The password of the Admin, 12 to 128 characters. The user name is `admin` |
-   | `DB_PASSWORD` | The password of the database. Use only letters and digits, for example 32 of them |
+   | `CurrencyCode` | Currency of all prices, for example `INR` or `SGD`. It is fixed with the first start |
+   | `AdminPassword` | 12 to 128 characters. The user name is `admin` |
+   | `DB_PASSWORD` | Only letters and digits, for example 32 of them. It counts only while the database volume is new |
 
-   `DB_PASSWORD` counts only when the volume of the database is new. A later change in `.env` does not change the password in the database.
-
-4. Start the application and its database.
+3. Start the application and its database:
 
    ```bash
    docker compose up --build --detach
    ```
 
-5. The application listens on <http://127.0.0.1:8080>, and only on this computer. If port 8080 is taken, add another one to `.env`, for example
-   `APP_PORT=8090`, and use it in the requests below.
-
-The first start makes the tables, the Admin and five sample products.
+The API listens on <http://127.0.0.1:8080>, on this computer only. The first start creates the tables, the Admin and five sample products.
+If port 8080 is taken, add for example `APP_PORT=8090` to `.env`.
 
 ```bash
 docker compose down             # stops everything and keeps the data
 docker compose down --volumes   # also DELETES all data and logs for good
 ```
 
+Without Docker, or on another system: [SETUP.md](docs/implementation/SETUP.md). Something does not work: [TROUBLESHOOTING.md](docs/implementation/TROUBLESHOOTING.md).
+
 ## Try it
 
-The same steps for PowerShell and for bash. They sign in as a customer and as the Admin, place an order and watch the job move it.
+Sign up, place an order, watch the job move it, and ship it as the Admin. To see the job sooner, set `JobIntervalSeconds=10` in `.env` and run `docker compose up --detach` again.
 
-### PowerShell
+<details>
+<summary><b>PowerShell</b></summary>
 
 ```powershell
 $api = "http://127.0.0.1:8080/api"
@@ -96,7 +100,10 @@ Invoke-RestMethod "$api/orders/$($placed.id)" -Headers $admin
 Invoke-RestMethod "$api/orders/$($placed.id)/status" -Method Put @json -Headers $admin -Body '{"status":"SHIPPED"}'
 ```
 
-### bash
+</details>
+
+<details>
+<summary><b>bash</b></summary>
 
 ```bash
 api=http://127.0.0.1:8080/api
@@ -130,112 +137,120 @@ curl -s $api/orders/$order -H "$admin"; echo
 curl -s -X PUT $api/orders/$order/status -H "$admin" -H "$json" -d '{"status":"SHIPPED"}'; echo
 ```
 
-To see the job sooner, set `JobIntervalSeconds=10` in `.env` and run `docker compose up --detach` again.
+</details>
 
-**A session ends after 5 minutes without a request**, and at the latest after 60 minutes. Every function then answers 401 `not_signed_in`. Sign in again.
+**A session ends after 5 minutes without a request**, and at the latest after 60 minutes. Then every function answers 401, and you sign in again.
 
-## All functions
+## Architecture
 
-Bodies are JSON and need `Content-Type: application/json`. Every function except the first two needs `Authorization: Bearer <accessToken>`.
+One application, divided into modules with clear borders, and one database. An order, its prices and its audit entry belong in one transaction; that is why this is not a set of services.
 
-| Function | Who | Body or query | Answer |
-|---|---|---|---|
-| `POST /api/accounts` | everybody | `userName`, `password` | 201 `id`, `userName` |
-| `POST /api/sessions` | everybody | `userName`, `password` | 200 `accessToken`, `tokenType`, `endsAt`, `idleSeconds` |
-| `GET /api/products` | signed in | `page`, `pageSize` | 200 page of products. A customer sees the active ones, the Admin all |
-| `POST /api/products` | Admin | `name`, `price` | 201 product |
-| `PUT /api/products/{id}/price` | Admin | `price` | 200 product |
-| `POST /api/products/{id}/deactivate` | Admin | none | 200 product. It cannot be ordered any more |
-| `POST /api/products/{id}/reactivate` | Admin | none | 200 product |
-| `POST /api/orders` | Customer | `lines` with `productId`, `quantity`, `expectedPrice`; header `Idempotency-Key` if wanted | 201 order, or 200 with the first order if the key was already used for the same order |
-| `GET /api/orders/{id}` | signed in | none | 200 order. A customer reads only the own orders |
-| `GET /api/orders` | signed in | `status`, `page`, `pageSize` | 200 page of orders, the newest first, without their lines |
-| `POST /api/orders/{id}/cancel` | Customer | none | 200 order. Only the own order, and only while it is PENDING |
-| `PUT /api/orders/{id}/status` | Admin | `status`: `SHIPPED` or `DELIVERED` | 200 order. PROCESSING to SHIPPED, SHIPPED to DELIVERED, no other move |
-
-An **order** has `id`, `status`, `currency`, `total`, `createdAt`, `updatedAt` and `lines`; each line has `productId`, `productName`, `quantity`, `unitPrice`
-and `lineTotal`. The Admin also gets `customerId`. A **product** has `id`, `name`, `price`, `currency` and `isActive`. A **page** has `items`, `page`, `pageSize` and `total`.
-Times are in UTC.
-
-- **Status**: `PENDING`, `PROCESSING`, `SHIPPED`, `DELIVERED`, `CANCELLED`.
-- **Expected price**: the customer sends the price that was shown. If it has changed meanwhile, the order is refused and the answer names the new price.
-- **Request key**: 1 to 100 characters, chosen by the caller, for example a new UUID for each order. The same key with the same order never makes a second order.
-
-The complete contract is in [SOFTWARE_DESIGN.md](docs/design/SOFTWARE_DESIGN.md).
-
-## Refusals
-
-Every refusal has the form of Problem Details (RFC 9457) with a `code` for programs:
-
-```json
-{
-  "type": "about:blank",
-  "title": "A price has changed",
-  "status": 409,
-  "code": "price_changed",
-  "referenceNumber": "0af7651916cd43dd8448eb211c80319c",
-  "products": [{ "productId": "01a2d040-dcb6-7039-832a-39caa3cec7b1", "currentPrice": 12.50, "currency": "INR" }]
-}
+```mermaid
+flowchart LR
+    caller["Customer or Admin"] -->|"HTTP, JSON, token"| checks
+    subgraph app["Application, ASP.NET Core"]
+        checks["Checks of each request:<br/>limits, session, role, size"] --> orders["Orders"]
+        checks --> products["Products"]
+        checks --> accounts["Accounts"]
+        timer["Background job"] --> orders
+        orders --> products
+        orders --> audit["Audit log"]
+        products --> audit
+        accounts --> audit
+    end
+    audit --> db[("PostgreSQL 18")]
+    orders --> db
+    products --> db
+    accounts --> db
+    app --> log["System log,<br/>JSON lines"]
 ```
 
-| Status | `code` | Meaning |
+**Life of an order**
+
+```mermaid
+stateDiagram-v2
+    [*] --> PENDING: customer places the order
+    PENDING --> PROCESSING: background job
+    PENDING --> CANCELLED: customer cancels
+    PROCESSING --> SHIPPED: Admin
+    SHIPPED --> DELIVERED: Admin
+    CANCELLED --> [*]
+    DELIVERED --> [*]
+```
+
+More diagrams are in [ARCHITECTURE.md](docs/design/ARCHITECTURE.md); [SPEC.md](docs/implementation/SPEC.md) is the short technical reference.
+
+| Technology | Why |
+|---|---|
+| .NET 10, ASP.NET Core minimal APIs | Long-term support, one process for API and job, little code around each function |
+| PostgreSQL 18 | Row locks, conditional updates, partial unique indexes and advisory locks carry the guarantees |
+| Entity Framework Core with Npgsql | Typed model and migrations; the critical statements are plain SQL with parameters |
+| Argon2id from NSec | Slow password hash that needs memory; ASP.NET Core Identity would bring far more than is needed |
+| Serilog | One JSON line for each entry, one file for each hour |
+| xUnit with a real PostgreSQL | Locks and races cannot be tested with a database in memory |
+
+Versions and purpose of each package: [DEPENDENCIES.md](docs/implementation/DEPENDENCIES.md).
+
+## Key decisions
+
+| Decision | Reason | Price of it |
 |---|---|---|
-| 400 | `invalid_input` | `errors` names each wrong field and its rule |
-| 400 | `unknown_product` | `products` names the products |
-| 401 | `not_signed_in` | No session, or it has ended |
-| 401 | `sign_in_failed` | User name or password is wrong. The answer does not say which |
-| 403 | `not_allowed` | The role does not allow this function |
-| 404 | `not_found` | Unknown, or it belongs to somebody else |
-| 409 | `price_changed`, `product_not_active` | `products` names the products |
-| 409 | `wrong_status` | `currentStatus` names the status of the order |
-| 409 | `request_key_reused` | The key was used for another order |
-| 409 | `user_name_taken` | Choose another user name |
-| 413 | `request_too_large` | More than 262,144 bytes |
-| 415 | `unsupported_media_type` | The body is not sent as `application/json` |
-| 429 | `too_many_requests` | Wait as many seconds as `Retry-After` says |
-| 503 | `try_again` | Nothing was changed. Repeat after `Retry-After` |
-| 503 | `database_not_available` | See below |
-| 500 | `unexpected_failure` | The system log has the reason under the reference number |
+| Status changes are one conditional `UPDATE`, with the expected status in it | A cancellation and the job can never both win | Each write has to be thought through |
+| An order locks its products with `FOR SHARE`, in the order of their IDs | Price and availability cannot change before the order is saved, and there is no deadlock by order | A price change waits for orders that are being saved |
+| The customer sends the expected price | Nobody pays a price that was not shown | The caller has to handle 409 |
+| `Idempotency-Key` with a unique rule in the database | A repeated request never creates a second order | The key is optional, so the caller must use it |
+| The job takes an advisory lock and stores its start | One run in each interval, without a further service | The lock needs a connection of its own |
+| A lost answer to a commit is never repeated by the system | The work may already be saved. The caller gets 503 and a safe way to repeat | The caller must look or use the key |
+| Token plus a session in the database | Sessions end at once after 5 idle minutes | One more statement for each request |
 
-**After a 503 `database_not_available` the result can be unknown**: the connection can break after the database has carried out the work and before it has said so.
-Repeat an order with the **same** `Idempotency-Key`: there will never be two. Without a key, and for every other change, read the record first and repeat only what is missing.
+All 16 decisions with their options: [DECISIONS.md](docs/design/DECISIONS.md).
 
-Every answer has the header `X-Reference-Number`. The system log and the audit log hold the same number.
+## Security
 
-## Settings
+- **Sign-in**: signed token (HS256) plus a session record. Passwords are stored as Argon2id hashes. The Admin comes from a secret setting and has no default password.
+- **Access**: closed by default. A customer gets the same 404 for an order of somebody else as for an unknown one.
+- **Limits**: 120 requests in a minute for each account; failed sign-ins and sign-ups are limited too. Bodies above 256 KB are refused.
+- **Logs**: no password, token, typed name or body. Each answer has a reference number that the logs also hold.
+- **Container**: no root, read-only file system, no capabilities. Only the API has a port, and only on 127.0.0.1.
 
-All settings go into `.env`. An empty value means the default. A wrong value stops the start, and the message names every wrong setting.
+The approved rules and threats are in [SECURITY_DESIGN.md](docs/design/SECURITY_DESIGN.md).
 
-| Name | Default | Allowed | Meaning |
-|---|---|---|---|
-| `CurrencyCode` | none, required | currency with two decimals | Currency of all prices. Another value than that of the first start stops the application |
-| `AdminPassword` | none | 12 to 128 characters | Used only while there is no Admin. Without it there is no Admin |
-| `JobIntervalSeconds` | 300 | 1 to 3,600 | Time between two starts of the job |
-| `MinimumOrderAgeSeconds` | 0 | 0 to 86,400 | The job moves only orders that are at least this old |
-| `MaxOrderLines` | 100 | 1 to 500 | Products in one order |
-| `MaxLineQuantity` | 1,000 | 1 to 100,000 | Quantity of one product |
-| `DefaultPageSize`, `MaxPageSize` | 20, 100 | 1 to 500 | Entries of a page |
-| `SessionIdleSeconds` | 300 | 10 to 3,600 | A session ends after this time without a request |
-| `SessionMaxSeconds` | 3,600 | 60 to 28,800 | A session ends at the latest after this time |
-| `RequestsPerMinute` | 120 | 1 to 10,000 | For each account |
-| `SignInFailuresPerUserName` | 5 | 1 to 100 | In 15 minutes, then one attempt every 30 seconds |
-| `SignInFailuresPerSource` | 20 | 1 to 100 | In 15 minutes, for each address |
-| `SignUpsPerSource` | 10 | 1 to 100 | In 15 minutes, for each address |
-| `LogRetentionDays` | 30 | 1 to 365 | Older files of the system log are deleted |
+## API
 
-Write numbers without a comma. `APP_PORT` (8080), `TEST_DB_PORT` (5434) and `DB_PASSWORD` belong to the containers.
+| Function | Who |
+|---|---|
+| `POST /api/accounts`, `POST /api/sessions` | everybody |
+| `GET /api/products`, `GET /api/orders`, `GET /api/orders/{id}` | signed in |
+| `POST /api/orders`, `POST /api/orders/{id}/cancel` | Customer |
+| `PUT /api/orders/{id}/status` | Admin |
+| `POST /api/products`, `PUT /api/products/{id}/price`, `POST /api/products/{id}/deactivate`, `POST /api/products/{id}/reactivate` | Admin |
+
+```http
+POST /api/orders
+Authorization: Bearer <accessToken>
+Idempotency-Key: order-0001
+Content-Type: application/json
+
+{ "lines": [{ "productId": "01a2d092-864c-7008-b8a7-4a7c4b315f50", "quantity": 2, "expectedPrice": 24.90 }] }
+```
+
+201 with the order. If the price has changed meanwhile, 409 `price_changed` names the new one. Each refusal has the form of Problem Details (RFC 9457) with a `code`.
+
+**After a 503 `database_not_available` the result can be unknown.** Repeat an order with the same `Idempotency-Key`; for every other change read the record first.
+
+Every function with requests, answers and codes: [API.md](docs/implementation/API.md).
 
 ## Tests
 
-The tests need the .NET SDK 10 and Docker. They use a PostgreSQL 18 of their own, which keeps its data only in memory.
+You need the [.NET SDK 10](https://dotnet.microsoft.com/download) (10.0.200 or later) and Docker.
 
-1. Start the database of the tests.
+1. Start the PostgreSQL of the tests. It keeps its data only in memory.
 
    ```bash
    docker compose --profile tests up --detach --wait test-db
    ```
 
-2. Name it. Write the value of `DB_PASSWORD` from `.env` in the place of `YOUR-DB-PASSWORD`.
+2. Name it, with the value of `DB_PASSWORD` in the place of `YOUR-DB-PASSWORD`.
 
    ```powershell
    $env:ConnectionStrings__TestDatabase = "Host=127.0.0.1;Port=5434;Username=postgres;Password=YOUR-DB-PASSWORD"   # PowerShell
@@ -245,7 +260,7 @@ The tests need the .NET SDK 10 and Docker. They use a PostgreSQL 18 of their own
    export ConnectionStrings__TestDatabase="Host=127.0.0.1;Port=5434;Username=postgres;Password=YOUR-DB-PASSWORD"    # bash
    ```
 
-3. Run them.
+3. Run all tests: 34, 179 and 5, together in about 5 minutes. None may fail or be skipped.
 
    ```bash
    dotnet test tests/Unit
@@ -253,79 +268,75 @@ The tests need the .NET SDK 10 and Docker. They use a PostgreSQL 18 of their own
    dotnet test tests/Integration --filter "Category=Container"
    ```
 
-   The last group builds the containers and starts them with a name, ports and volumes of its own. It also searches the repository for secrets. Run it alone.
-
-4. Measure the speed, if you want to. It takes about 5 minutes, starts a database of its own, and is only reliable while the computer does nothing else.
+4. Measure the speed, if you want to. It takes about 5 minutes and needs a computer that does nothing else.
 
    ```bash
    dotnet run --project tests/Load --configuration Release
    ```
 
-The three commands run 34, 179 and 5 tests in about 6 minutes. None may fail, and none may be skipped. A case with several values counts as several tests.
+Two operations at the same moment are forced with real locks and never left to luck. For each important protection it was also shown that the test **fails** when the protection is taken out.
+One case alone: `dotnet test tests/Integration --filter "FullyQualifiedName~TC_034"`.
 
-Each test has the number of its case in [TEST_PLAN.md](docs/testing/TEST_PLAN.md) in its name. One case alone: `dotnet test tests/Integration --filter "FullyQualifiedName~TC_034"`.
-
-## Operation
-
-**Read the system log.** One file for each hour, one JSON entry in each line, in the volume `logs`:
-
-```bash
-docker compose cp app:/logs ./logs
-```
-
-Worth looking at: `job_finished` in each interval, `request_failed` and `audit_entry_not_written`. `docker compose logs app` shows only start and stop.
-
-**The signing key has become known.** Stop the application, replace the key, start again. All old tokens then count no more, and everybody signs in again.
-On a live system a person must review this change first.
-
-```bash
-docker compose stop app
-docker compose exec db psql -U postgres -d order_processing -c "UPDATE system_state SET signing_key = sha256((gen_random_uuid()::text || gen_random_uuid()::text)::bytea)"
-docker compose start app
-```
-
-**Your own PostgreSQL.** The application needs version 18, an empty database and an account that owns it and is no administrator. Set
-`ConnectionStrings__Database`, `CurrencyCode`, `AdminPassword` and `LogFolder` as environment variables, then
-`dotnet run --project src/OrderProcessing --configuration Release`. Set `log_error_verbosity = terse` and `log_min_error_statement = panic` in that PostgreSQL.
-Otherwise it writes the values of refused rows, such as user names and password hashes, into its own log. The application has no right to set them.
-
-**Before real use** it still needs: TLS in front of it, a secret store, a backup with a tried restore, migrations as a separate step, and a review of the personal data
-(PDPA). [INFRASTRUCTURE_DESIGN.md](docs/design/INFRASTRUCTURE_DESIGN.md) has the details.
-
-## Structure and design
+## Project structure
 
 ```text
 src/OrderProcessing/
-  Orders/      place, read, list, cancel, change the status, and the background job
-  Products/    the products and their prices
-  Accounts/    sign-up, sign-in, sessions and limits
-  Audit/       the audit log
-  Platform/    settings, database, log and answers, used by all modules
-  Start/       the start of the system and the order of the checks for each request
+  Orders/       place, read, list, cancel, change the status; Job/ is the background job
+  Products/     products and their prices
+  Accounts/     sign-up, sign-in, sessions and limits
+  Audit/        the audit log
+  Platform/     settings, database, log and answers, used by all modules
+  Start/        start of the system, and the checks of each request
 tests/
-  Unit/        rules without a database, and the rules between the modules
-  Integration/ the real application over HTTP with a real PostgreSQL, and the containers
-  Load/        the speed
-docs/          requirements, design and test plan
+  Unit/         rules without a database, and the borders between the modules
+  Integration/  the real application over HTTP with a real PostgreSQL, and the containers
+  Load/         the speed
+docs/           see below
 ```
 
-- **Two at the same moment**: every change of an order is one conditional statement in the database, so a cancellation and the job can never both win. The tests force
-  these races with real locks.
-- **The job** runs once in each interval for the whole system, even if several applications use one database.
-- **Prices** are copied into the order, so a later change never touches it.
-- **Access**: a customer gets the same 404 for an order of somebody else as for an unknown one.
+## Documents
 
-The reasons are in [DECISIONS.md](docs/design/DECISIONS.md), the overview is in [ARCHITECTURE.md](docs/design/ARCHITECTURE.md). [AI_USAGE.md](AI_USAGE.md) says how AI was used.
+**Before development: approved specifications**
 
-## Additions and limits
+| Document | Content |
+|---|---|
+| [BUSINESS_REQUIREMENTS.md](docs/requirements/BUSINESS_REQUIREMENTS.md) | Requirements, rules and acceptance criteria |
+| [ARCHITECTURE.md](docs/design/ARCHITECTURE.md) | Overview, diagrams, mapping of the requirements |
+| [SOFTWARE_DESIGN.md](docs/design/SOFTWARE_DESIGN.md) | Modules, contracts, transactions, job |
+| [DATABASE_DESIGN.md](docs/design/DATABASE_DESIGN.md) | Tables, rules and indexes |
+| [SECURITY_DESIGN.md](docs/design/SECURITY_DESIGN.md) | Threats and protections |
+| [INFRASTRUCTURE_DESIGN.md](docs/design/INFRASTRUCTURE_DESIGN.md) | Containers and operation |
+| [PATTERN_DECISIONS.md](docs/design/PATTERN_DECISIONS.md) | Design patterns that are used, and those that are not |
+| [DECISIONS.md](docs/design/DECISIONS.md) | Decisions with options and cost |
+| [TEST_PLAN.md](docs/testing/TEST_PLAN.md) | 130 test cases |
 
-**Beyond the assignment**: accounts, roles and sessions, the administration of products, the request key, the expected price, limits for requests, the audit log and the system
-log. The approved requirements ask for them, and [BUSINESS_REQUIREMENTS.md](docs/requirements/BUSINESS_REQUIREMENTS.md) names the source of each one. None of them is unfinished.
+**After development: implementation and operation**
 
-**Not built, on purpose**:
+| Document | Content |
+|---|---|
+| [README.md](README.md) | This page |
+| [SPEC.md](docs/implementation/SPEC.md) | Short technical reference for developers and AI agents |
+| [SETUP.md](docs/implementation/SETUP.md) | Installation with and without Docker, migrations, operation |
+| [DEPENDENCIES.md](docs/implementation/DEPENDENCIES.md) | Tools and packages with versions |
+| [CONFIGURATION.md](docs/implementation/CONFIGURATION.md) | Every setting, its limits and the handling of secrets |
+| [API.md](docs/implementation/API.md) | Every function with examples |
+| [TEST_RESULTS.md](docs/implementation/TEST_RESULTS.md) | What was run and what came out |
+| [TROUBLESHOOTING.md](docs/implementation/TROUBLESHOOTING.md) | Messages, causes and solutions |
+| [AI_USAGE.md](AI_USAGE.md) | How AI was used, its mistakes and their correction |
 
-- No recovery and no change of a password, and no second factor (MFA). A customer who forgets the password signs up again.
-- No payment, stock, delivery address or message to the customer.
-- No page that describes the interface. This guide has a ready request for the main functions.
-- Limits for requests and sign-ins are kept in memory: each application counts on its own, and a restart begins again.
-- No TLS and no backup, see [Operation](#operation).
+## Known limits and next steps
+
+**Beyond the assignment**: accounts and roles, product administration, request key, expected price, request limits, audit log and system log. The approved requirements ask for them, and none is unfinished.
+
+**Not built, on purpose**: recovery or change of a password, a second factor (MFA), payment, stock, delivery addresses and messages to customers.
+
+| Limit today | Next step |
+|---|---|
+| No TLS and no backup; secrets stand in `.env` | TLS in front, a secret store such as Azure Key Vault, daily backup with a tried restore |
+| Request limits are in the memory of each instance | A shared counter, when several instances run |
+| The total number of a list is counted each time | Estimated or cached totals, when there are millions of orders |
+| One instance writes the tables at its start | Migrations as a step of their own |
+| Customers with the right password can sign in without a limit | A limit for successful sign-ins; needs a decision on the requirements |
+| Personal data have no rule for deletion | PDPA compliance review before real use |
+
+Several instances can already share one database: the tests run two of them against each other.
