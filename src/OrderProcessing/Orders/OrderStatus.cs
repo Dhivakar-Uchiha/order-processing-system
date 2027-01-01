@@ -10,7 +10,7 @@ public enum OrderStatus
     Cancelled,
 }
 
-/// <summary>The one table of the legal moves (BR-002) and the names that callers and the database use.</summary>
+/// <summary>The names that callers and the database use, and the moves that an Admin makes (BR-002).</summary>
 public static class OrderStatuses
 {
     private static readonly Dictionary<OrderStatus, string> Names = new()
@@ -34,7 +34,8 @@ public static class OrderStatuses
     {
         /// <summary>
         /// The status that an order must have before an Admin sets the target, or null if an Admin never sets it. The
-        /// other two moves belong to the job (to PROCESSING) and to the customer (to CANCELLED).
+        /// other two moves are not here: the job (to PROCESSING) and the cancellation (to CANCELLED) each hold their one
+        /// move in the condition of their own statement.
         /// </summary>
         public static OrderStatus? Before(OrderStatus target) => target switch
         {

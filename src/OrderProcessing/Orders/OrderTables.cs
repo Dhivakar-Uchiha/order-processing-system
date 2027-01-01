@@ -5,7 +5,7 @@ using OrderProcessing.Products;
 
 namespace OrderProcessing.Orders;
 
-// Only this file names types of other modules, and only to declare the foreign keys.
+// Only this file names the record types of other modules (Account, Product), and only to declare the foreign keys.
 
 public sealed class OrderTable : IEntityTypeConfiguration<Order>
 {

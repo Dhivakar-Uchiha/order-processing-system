@@ -106,6 +106,25 @@ public sealed class OrderRaceTests
         await scene.HasOrdersAsync(2, 4);
     }
 
+    /// <summary>Orders only share the locks of their products. Otherwise all orders of one product would be saved one after the other.</summary>
+    [Fact(Timeout = Limit.Normal)]
+    public async Task Two_orders_of_one_product_do_not_wait_for_each_other()
+    {
+        await using var scene = await OrderScene.StartAsync();
+        var (other, _) = await scene.App.CustomerAsync("second.user");
+        Task<Answer> waiting;
+        await using (var hold = await Hold.AccountAsync(scene.Database, scene.CustomerId))
+        {
+            waiting = scene.Customer.OrderAsync(null, (scene.P1, 1, 10.50m));
+            await WaitAtInsertAsync(scene.Database, hold);
+            (await other.OrderAsync(null, (scene.P1, 1, 10.50m))).IsCreated();
+            await scene.HasOrdersAsync(1, 1);
+        }
+
+        (await waiting).IsCreated();
+        await scene.HasOrdersAsync(2, 2);
+    }
+
     /// <summary>Waits until the order stands at the insert of its own row, and gives its connection.</summary>
     private static async Task<int> WaitAtInsertAsync(TestDatabase database, Hold hold)
     {
