@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>OrderProcessing.Tests.Load</RootNamespace>
+    <AssemblyName>OrderProcessing.Tests.Load</AssemblyName>
+    <!-- CA2007: no synchronisation context. CA2100: the program writes its own SQL. -->
+    <NoWarn>$(NoWarn);CA2007;CA2100</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../../src/OrderProcessing/OrderProcessing.csproj" />
+  </ItemGroup>
+</Project>

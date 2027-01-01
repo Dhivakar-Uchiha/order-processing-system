@@ -4,6 +4,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Integration/Integration.csproj" />
+    <Project Path="tests/Load/Load.csproj" />
     <Project Path="tests/Unit/Unit.csproj" />
   </Folder>
 </Solution>
