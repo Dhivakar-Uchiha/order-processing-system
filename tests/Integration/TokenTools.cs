@@ -50,6 +50,13 @@ internal static class TokenTools
         return $"{content}.{Base64Url.EncodeToString(HMACSHA384.HashData(key, Encoding.ASCII.GetBytes(content)))}";
     }
 
+    /// <summary>
+    /// Key and signature are right, and only the name of the algorithm is another one for the same calculation. Nothing but the
+    /// list of allowed algorithms refuses it. HS384 is refused without the list too, because the key is too short for it.
+    /// </summary>
+    public static string WithSecondNameOfAlgorithm(string token, byte[] key) => Signed(
+        Encoded("""{"alg":"http://www.w3.org/2001/04/xmldsig-more#hmac-sha256","typ":"JWT"}"""), token.Split('.')[1], key);
+
     public static string WithOtherFirstLetterOfSignature(string token)
     {
         var parts = token.Split('.');

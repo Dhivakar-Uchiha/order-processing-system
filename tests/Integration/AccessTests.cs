@@ -129,6 +129,7 @@ public sealed class AccessTests
         var pending = await database.AddOrderAsync(owner, product);
         var processing = await database.AddOrderAsync(owner, product, "PROCESSING");
         var before = await database.QueryAsync("SELECT * FROM orders ORDER BY id");
+        var marks = await MarksAsync(database);
 
         var bodies = new List<string>();
         foreach (var order in new[] { pending, processing, Guid.CreateVersion7() })
@@ -143,6 +144,8 @@ public sealed class AccessTests
         Assert.Equal(6, bodies.Count);
         Assert.Single(bodies.Distinct());
         Assert.Equal(before, await database.QueryAsync("SELECT * FROM orders ORDER BY id"));
+        // No row was even touched. An update without the owner that is rolled back later would leave its mark here.
+        Assert.Equal(marks, await MarksAsync(database));
         Assert.Equal(
             new (object?, object?)[] { (pending, otherId), (pending, otherId), (processing, otherId), (processing, otherId) },
             (await database.AuditAsync("access_refused")).Select(entry => (entry["order_id"], entry["account_id"])));
@@ -173,6 +176,10 @@ public sealed class AccessTests
         await database.ExecuteAsync("UPDATE orders SET status = 'SHIPPED' WHERE id = ANY($1)", (object)own.Skip(1).ToArray());
         Assert.Equal([own[0]], await IdsAsync(first, "/api/orders?status=PENDING", 1));
     }
+
+    /// <summary>The number of the last transaction that changed or locked each order, also if it was rolled back.</summary>
+    private static Task<string> MarksAsync(TestDatabase database) =>
+        database.ScalarAsync<string>("SELECT string_agg(id::text || ' ' || xmax::text, ', ' ORDER BY id) FROM orders");
 
     private static async Task<List<Guid>> IdsAsync(Caller caller, string path, int expectedTotal)
     {

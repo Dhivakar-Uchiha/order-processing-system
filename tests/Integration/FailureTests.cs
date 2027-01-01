@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using OrderProcessing.Tests.Integration.Support;
 
 namespace OrderProcessing.Tests.Integration;
@@ -77,6 +78,15 @@ public sealed class FailureTests
         Assert.Contains("orders", tables);
         var sessions = await database.CountAsync("sessions");
 
+        // The rules for the input stop a quote at the sign-in before the query. So the text of every statement is looked at too:
+        // no value of a caller may stand in it, harmless or not.
+        var statements = new ConcurrentQueue<string>();
+        app.Faults.BeforeCommand = command =>
+        {
+            statements.Enqueue(command.CommandText);
+            return Task.CompletedTask;
+        };
+
         const string Name = "x'); DROP TABLE orders; --";
         (await admin.PostAsync("/api/products", new { name = Name, price = 1.00m })).IsCreated();
         Assert.Contains(
@@ -94,6 +104,13 @@ public sealed class FailureTests
         (await app.Visitor.TrySignInAsync("a' OR '1'='1")).IsRefused(401, "sign_in_failed");
         (await app.Visitor.TrySignInAsync("sample.user' --")).IsRefused(401, "sign_in_failed");
         (await app.Visitor.TrySignInAsync("sample.user", "' OR '1'='1")).IsRefused(401, "sign_in_failed");
+        (await app.Visitor.TrySignInAsync("harmless.name")).IsRefused(401, "sign_in_failed");
+
+        Assert.Contains(statements, statement => statement.Contains("FROM accounts", StringComparison.Ordinal));
+        foreach (var value in new[] { "DROP TABLE", "'1'='1", "sample.user", "harmless.name" })
+        {
+            Assert.DoesNotContain(statements, statement => statement.Contains(value, StringComparison.OrdinalIgnoreCase));
+        }
 
         Assert.Equal(sessions, await database.CountAsync("sessions"));
         Assert.Equal(tables, await TablesAsync(database));
