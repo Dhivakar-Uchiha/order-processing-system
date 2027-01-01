@@ -42,7 +42,7 @@ at the end of section 3. No case was removed or made weaker.
   move the clock alone, and it counts which timers have fired and which were created. It goes at most to the next due time in one step. If the timer of the job has fired, the test waits,
   at most 10 real seconds, until this attempt is written as finished, skipped or failed, or is seen waiting, and until the next timer exists. After a start the clock is moved only when the first run has ended, or is seen waiting, and the first timer exists. Start times are read from `job_state`, not
   from the log. If a case moves the clock by 300 seconds or more between two requests of one person, this person signs in again, unless the case tests the session.
-- **Real waiting** only in TC-042 b) (4 seconds), TC-054 (1), TC-070 (5), TC-080 (at most 65) and TC-081 (at most 15), for the reason given there. Besides them, TC-095 sends its parts some milliseconds apart, and the check of a stop with an open request waits less than 1 second. At most 4 test classes run at once; TC-070, TC-080
+- **Real waiting** only in TC-042 b) (4 seconds), TC-054 (1), TC-070 (5), TC-080 (at most 65) and TC-081 (at most 15), for the reason given there. Besides them, TC-095 sends its parts some milliseconds apart, the check of a stop with an open request waits less than 1 second, and the check of a caller who breaks off waits 0.3 seconds. At most 4 test classes run at once; TC-070, TC-080
   and TC-122 run alone.
 - **Races are forced** (NFR-007): the test holds a row or a lock with its own connection, starts the request, waits until `pg_stat_activity` shows it as waiting, then lets go. Only connections to the database of this test class count, and `pg_blocking_pids` must
   name the connection that the case expects: that of the test, or that of the request before. Advisory locks are read for this database only. A test that
@@ -968,7 +968,7 @@ state row, and the deletion of a product or an account that an order points to.
 #### TC-127 No secrets in the repository
 - Requirement and criterion: SEC-007; SEC-007 no. 1
 - Given and steps: Group "Container". gitleaks over a fresh full clone of the repository, all commits and all tracked files; once over a copy in which an invented key, put together from two parts, is added in one commit and removed in the next
-- Expected: Nothing found, and the number of scanned commits is above 0; the invented key is found
+- Expected: Nothing found apart from the three invented markers that `.gitleaksignore` names, and the number of scanned commits is above 0; the invented key is found
 - Would fail if: the scan looks at nothing, or only at the last commit
 
 #### TC-128 The limit for a user name goes on, and ends by itself

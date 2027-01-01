@@ -22,7 +22,7 @@ No other move exists. An order keeps the price of the moment when it was placed.
 
 ## Modules
 
-All in `src/OrderProcessing/`. Types and tables of a module are used only in that module; `tests/Unit/ModuleRulesTests.cs` reads the source and checks it.
+All in `src/OrderProcessing/`. The records and tables of a module are used only in that module; `tests/Unit/ModuleRulesTests.cs` checks it in the compiled code and in the source.
 
 | Module | Responsible for | Uses | Look first at |
 |---|---|---|---|

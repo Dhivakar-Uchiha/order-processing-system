@@ -27,13 +27,13 @@ The console names the cause. If it is none of the known ones, the types of the f
 | `the database cannot be reached (PostgreSQL answered with the code 28P01)` | Wrong password | See the next section |
 | `Failed to bind to address ... address already in use` | Only without Docker: another program uses the port | Set another port in `ASPNETCORE_URLS` |
 
-After five failed starts Compose stops trying. Correct the value and run `docker compose up --detach` again.
+After the first start and five failed repetitions Compose stops trying. Correct the value and run `docker compose up --detach` again.
 
 ## Docker and database
 
 | Problem | Cause | Solution |
 |---|---|---|
-| `port is already allocated` | Another program uses 8080 or 5434 | Set `APP_PORT` or `TEST_DB_PORT` in `.env` |
+| `port is already allocated` | Another program uses 8080 or 5434 | Set `APP_PORT` or `TEST_DB_PORT` in `.env`, and use the same port in the addresses and in the connection string of the tests |
 | 28P01 after `DB_PASSWORD` was changed | The password counts only while the volume is new | Set the old value again, or change it in the database as well: `docker compose exec db psql -U postgres -c "\password order_app"` |
 | A changed setting has no effect | A variable of the same name in the terminal wins over `.env` | Remove it, then `docker compose up --detach` |
 | The old code still runs | The image was not built again | `docker compose up --build --detach` |

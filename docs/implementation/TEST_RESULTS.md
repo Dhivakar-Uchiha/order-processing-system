@@ -18,6 +18,7 @@ What was run on 01/01/2027 and what came out. The cases and their expected value
 | Speed | TC-075 and TC-076 passed |
 | Secret scan of the whole history (gitleaks 8.30.1) | no real secret. Three invented markers in one commit are named as exceptions in `.gitleaksignore`; a key that is planted for the test is found |
 | Known vulnerabilities in packages | none |
+| API by hand, by the project owner in Swagger | 7 of 15 prepared scenarios tried, all passed, on commit `4b6d18e`. 8 were not run to the end |
 | Manual cases TC-082 to TC-085 | **open**, they belong to the project owner |
 
 ## Coverage
@@ -53,7 +54,7 @@ Unexpected answers: 0. The background job did not run during these 120 seconds.
 How to read these numbers:
 
 - Callers, application and database shared one computer, whose processor was 11 to 64 % busy before the start. The application ran as a Release build, not in its container. The table is one run, not an average of several; an earlier run of the version
-  before the last corrections gave 90.4 ms for the slowest operation.
+  before the last corrections gave 90.4 ms for the slowest operation, and another one on a busy computer 199.8 ms.
 - Most of the time of a sign-in is the password hash on purpose: one took 29 to 49 ms (the middle of 20, three times). Sign-ins are not in the table.
 - They show that the limits are kept on this computer. They are no promise for another one.
 - The index `ix_products_name_id` was not used, because the trial had only few products.

@@ -627,7 +627,7 @@ As an Admin, I want to stop the sale of a product, so that nobody orders what is
 ### Q-016 Which currency is used?
 - **Why it matters**: every price and total is shown in it, and it cannot change once products exist (BR-013). The assignment names none.
 - **Options**: A) INR as the default. B) SGD as the default. C) no default; the setting must be filled in.
-- **Recommended**: C, because a wrong currency cannot be corrected later, so the person who installs the system chooses it on purpose.
+- **Recommended**: C. The reason since version 14: a wrong currency cannot be corrected later, so the person who installs the system chooses it on purpose. It replaces the reason that earlier versions gave.
 - **Consequences**: technical: one check at the start. / business: whoever installs the system chooses the currency once; for INR, `CurrencyCode` is set to INR.
 - **Human confirmation**: required
 - **Answer**: C, 01/01/2027. The project owner first asked for INR as the default and declined SGD. The result, which the project owner keeps with version 14, is no default: `CurrencyCode` must be set before the first start and cannot change afterwards

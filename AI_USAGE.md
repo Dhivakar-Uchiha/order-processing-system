@@ -7,7 +7,13 @@ The assignment encourages the use of AI tools. This file says what AI did, which
 | [Claude Code](https://claude.com/claude-code) by Anthropic, model Claude Opus 5.6, in the terminal | Wrote the documents, the code and the tests, ran them, corrected them, and did one of the two final reviews |
 | ChatGPT by OpenAI | Helped the project owner to clarify the assignment, to write the instructions for Claude Code and to plan the tests. At the end it reviewed the finished repository twice by reading it. It did not run the application and did not change a file |
 
-The project owner guided the work with written instructions: questions first, then requirements, design and test plan, each with an approval, and only then the code. The first 37 commits
+The work had two parts, and both used Claude Code:
+
+1. **Specification with an orchestrator.** This is a workflow for AI agents that the project owner keeps outside this repository. It leads through fixed phases: analysis, requirements, technology, design, test design and planning. An agent that did not write a document reviews it, and the next phase begins only after the written approval of the project owner.
+   The reviewers refused the requirements once, the design twice, the test plan five times and the implementation plan once before they passed. The owner also sent the design back twice after further independent audits.
+2. **Direct implementation.** The approved plan had 20 tasks. The orchestrator had begun with them and 5 were written, when the owner decided to continue without it. This repository holds the direct implementation: Claude Code wrote it anew from the approved specifications, in larger steps than the plan.
+
+The plan, the records of the orchestrator and the code of that first attempt are not part of this repository. The README shows the [whole lifecycle](README.md#ai-assisted-engineering-workflow) as a diagram. The first 37 commits
 carry a line that names Claude as co-author. The later ones do not, although they contain AI work in the same way.
 
 **Who decided**: the project owner, Dhivakar Sathiyamoorthi, made the business decisions and approved the requirements, the design and the test plan before the code was written.
@@ -19,7 +25,7 @@ carry a line that names Claude as co-author. The later ones do not, although the
 |---|---|
 | Use | AI turned the assignment into numbered requirements with acceptance criteria, asked questions, and marked every assumption |
 | Issues | The first drafts left cases open: operations at the same moment, a price that changes while a customer orders, a currency that nobody had chosen, and what happens if the audit log cannot be written |
-| Correction | 11 versions before the code was written, after decisions of the owner and independent reviews. Example: AI proposed the default currency SGD, although the assignment names none. The owner declined it and asked for INR. AI did not put that in either and left the setting without a default. The project keeps this, because a wrong currency cannot be corrected later |
+| Correction | 11 versions before the code was written, after decisions of the owner and independent reviews. Example: AI proposed the default currency SGD, although the assignment names none. The owner declined it and asked for INR. AI did not put that in either and left the setting without a default. The project keeps this. Version 14 replaced the reason that AI had first given: a wrong currency cannot be corrected later |
 | Check | Section 14 of [BUSINESS_REQUIREMENTS.md](docs/requirements/BUSINESS_REQUIREMENTS.md) lists each version and its reason. The owner approved version 11, and later asked for version 12 (more documents), version 13 (Swagger page in Development, limit for successful sign-ins) and version 14 (corrections after the final reviews) |
 
 ## Design
@@ -29,7 +35,7 @@ carry a line that names Claude as co-author. The later ones do not, although the
 | Use | AI proposed the architecture, the tables, the contracts, the security and the operation, with the options and their cost |
 | Issue | The first version did not say what a caller gets if the connection breaks while the database saves. The work may be done although nobody confirmed it |
 | Correction | Version 2 answers 503 `database_not_available`, never repeats the work by itself, and describes the safe repetition with the same request key |
-| Check | Approval by the owner. Later the case TC-131 showed in the running system that no second order appears |
+| Check | Independent reviews, then approval by the owner, again after version 2. Later the case TC-131 showed in the running system that no second order appears |
 
 ## Test plan
 
@@ -38,7 +44,7 @@ carry a line that names Claude as co-author. The later ones do not, although the
 | Use | AI derived 130 cases from the 166 criteria, and later three more for five new criteria, with the expected values taken from the requirements and not from the code |
 | Issue | A test of two operations at the same moment can pass by luck and prove nothing |
 | Correction | Each race is forced with a real lock, and the plan names the protections that must be taken out to show that the test then fails |
-| Check | Approval by the owner. A script compared criteria, cases and real results |
+| Check | Independent reviews, then approval by the owner together with the implementation plan. A script compared criteria, cases and real results |
 
 ## Implementation
 
@@ -72,11 +78,12 @@ by a trial where one was possible. False ones were rejected. The most important 
 | Finding | Severity | Correction |
 |---|---|---|
 | Under a steady stream of orders for one product, a price change could wait until it was refused after 30 seconds | medium | A fair queue before the row lock (D-002) |
-| The check of the borders between the modules did not see most forbidden uses | low | It now reads the compiled code |
+| The check of the borders between the modules did not see most forbidden uses | medium | It now reads the compiled code |
 | The load program ended with success although it had measured nothing, and could leave its database behind | low | Both corrected |
 | A slow check of a session counted in the next minute | low | It belongs to the minute in which the request came in |
-| A caller with many IPv6 addresses got round the limit for a source | low | The whole network counts as one source |
-| The steps of the README could fail when they were repeated or when the job was faster | low | New steps, tried in both shells |
+| The steps of the README could create a second order when they were repeated, or fail when the job was faster | medium | New steps, tried in both shells |
+
+A further agent that reviewed these corrections found one more: a caller with many IPv6 addresses got round the limit for a source (low). Now the whole network counts as one source.
 
 ## Tests that were wrong
 
