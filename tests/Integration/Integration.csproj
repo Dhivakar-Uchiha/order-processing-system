@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>OrderProcessing.Tests.Integration</RootNamespace>
+    <AssemblyName>OrderProcessing.Tests.Integration</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <!-- The commands of the test plan use the filters of VSTest, which the new test platform does not know. -->
+    <IsTestingPlatformApplication>false</IsTestingPlatformApplication>
+    <!-- CA1707: the case ID stands in the name of a test. CA2007: no synchronisation context in tests. CA2100: tests write
+         their own SQL. CA1861: an array in an assertion is easier to read at its place. xUnit1051, xUnit1069: a test that reaches its
+         limit fails also without the token of xUnit, which would have to be handed through every line. -->
+    <NoWarn>$(NoWarn);CA1707;CA2007;CA2100;CA1861;CA1711;xUnit1051;xUnit1069</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/OrderProcessing/OrderProcessing.csproj" />
+    <Using Include="Xunit" />
+    <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
