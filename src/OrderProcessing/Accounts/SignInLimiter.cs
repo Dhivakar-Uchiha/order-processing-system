@@ -54,7 +54,8 @@ public sealed class SignInLimiter : IDisposable
         lock (_lock)
         {
             var now = Now;
-            var nameState = GetOrAdd(_names, KeyOf(name));
+            var nameKey = KeyOf(name);
+            var nameState = _names.GetValueOrDefault(nameKey) ?? new NameState();
             var sourceState = GetOrAdd(_sources, source);
             nameState.LastAttempt = now;
             sourceState.LastAttempt = now;
@@ -62,6 +63,8 @@ public sealed class SignInLimiter : IDisposable
             var wait = Longer(WaitForName(nameState, now), WaitForSource(sourceState, now));
             if (wait is null)
             {
+                // Only an allowed attempt keeps its name. Otherwise a refused source could fill the memory with new names.
+                _names[nameKey] = nameState;
                 nameState.Running++;
                 sourceState.Running++;
             }
@@ -80,6 +83,9 @@ public sealed class SignInLimiter : IDisposable
             var sourceState = _sources[source];
             nameState.Running--;
             sourceState.Running--;
+            // The limits count from here and not from the begin of the check, so the states must live as long as they do.
+            nameState.LastAttempt = now;
+            sourceState.LastAttempt = now;
 
             switch (outcome)
             {

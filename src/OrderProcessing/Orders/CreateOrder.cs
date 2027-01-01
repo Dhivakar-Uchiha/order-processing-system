@@ -88,7 +88,7 @@ public sealed class CreateOrder(
         var errors = new List<FieldError>();
         if (lines.Count > settings.MaxOrderLines)
         {
-            errors.Add(new FieldError("lines", string.Create(CultureInfo.InvariantCulture, $"1 to {settings.MaxOrderLines} lines")));
+            errors.Add(new FieldError("lines", NewOrder.LinesRule(settings.MaxOrderLines)));
         }
 
         for (var index = 0; index < lines.Count; index++)

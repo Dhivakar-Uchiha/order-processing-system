@@ -35,8 +35,13 @@ builder.Services.Configure<KestrelServerOptions>(options =>
     options.Limits.MaxRequestBodySize = RequestReader.MaxBodyBytes;
 });
 
-// A run of the job may finish its open batch when the application stops.
-builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = TimeSpan.FromSeconds(20));
+// A run of the job may finish its open batch when the application stops. It is told at the same moment as the web server;
+// one after the other, a request that is still open could use up the time of the job.
+builder.Services.Configure<HostOptions>(options =>
+{
+    options.ShutdownTimeout = TimeSpan.FromSeconds(20);
+    options.ServicesStopConcurrently = true;
+});
 
 // Platform
 builder.Services.AddSingleton(settings);

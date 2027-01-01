@@ -9,6 +9,9 @@ public sealed record AppSettings
     public const int PasswordMinLength = 12;
     public const int PasswordMaxLength = 128;
 
+    /// <summary>The highest value that MaxOrderLines can have. No saved order has more lines.</summary>
+    public const int HighestMaxOrderLines = 500;
+
     public required int JobIntervalSeconds { get; init; }
     public required int MinimumOrderAgeSeconds { get; init; }
     public required string CurrencyCode { get; init; }
@@ -67,7 +70,7 @@ public sealed record AppSettings
 
         var jobInterval = Number("JobIntervalSeconds", 300, 1, 3_600);
         var minimumOrderAge = Number("MinimumOrderAgeSeconds", 0, 0, 86_400);
-        var maxOrderLines = Number("MaxOrderLines", 100, 1, 500);
+        var maxOrderLines = Number("MaxOrderLines", 100, 1, HighestMaxOrderLines);
         var maxLineQuantity = Number("MaxLineQuantity", 1_000, 1, 100_000);
 
         var problemsBeforePair = problems.Count;

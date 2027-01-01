@@ -19,7 +19,7 @@ public static class OrderEndpoints
 
             var errors = new List<FieldError>();
             var requestKey = NewOrder.ReadRequestKey(http.Headers[NewOrder.RequestKeyHeader], errors);
-            var lines = NewOrder.ReadLines(body.Value, settings.MaxLineQuantity, errors);
+            var lines = NewOrder.ReadLines(body.Value, settings, errors);
             if (errors.Count > 0)
             {
                 return Answers.Refused(Refusal.InvalidInput(errors));

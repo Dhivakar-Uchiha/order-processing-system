@@ -36,11 +36,19 @@ public static class NewOrder
         return null;
     }
 
-    public static IReadOnlyList<NewOrderLine> ReadLines(Body body, int maxLineQuantity, ICollection<FieldError> errors)
+    public static IReadOnlyList<NewOrderLine> ReadLines(Body body, AppSettings settings, ICollection<FieldError> errors)
     {
         if (body.Lines is not { Count: > 0 } sent)
         {
             errors.Add(new FieldError("lines", body.Lines is null ? "is missing" : "at least one line"));
+            return [];
+        }
+
+        // More lines than any setting allows. They are not looked at one by one: 256 KB hold so many empty lines that their
+        // errors would need a multiple of the memory.
+        if (sent.Count > AppSettings.HighestMaxOrderLines)
+        {
+            errors.Add(new FieldError("lines", LinesRule(settings.MaxOrderLines)));
             return [];
         }
 
@@ -70,7 +78,7 @@ public static class NewOrder
             }
             else if (line.Quantity < 1)
             {
-                errors.Add(new FieldError($"{field}.quantity", QuantityRule(maxLineQuantity)));
+                errors.Add(new FieldError($"{field}.quantity", QuantityRule(settings.MaxLineQuantity)));
             }
 
             if (line.ExpectedPrice is not { } price)
@@ -90,6 +98,8 @@ public static class NewOrder
 
         return lines;
     }
+
+    public static string LinesRule(int maxOrderLines) => string.Create(CultureInfo.InvariantCulture, $"1 to {maxOrderLines} lines");
 
     public static string QuantityRule(int maxLineQuantity) =>
         string.Create(CultureInfo.InvariantCulture, $"whole number from 1 to {maxLineQuantity}");
