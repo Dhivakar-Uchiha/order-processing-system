@@ -27,6 +27,8 @@ public sealed class ConnectionStrings(AppSettings settings)
             CommandTimeout = commandSeconds,
             IncludeErrorDetail = false,
             PersistSecurityInfo = false,
+            // The application signs in with a password. Otherwise each start looks for a Kerberos library that the image lacks.
+            GssEncryptionMode = GssEncryptionMode.Disable,
         };
         builder.Options = $"{builder.Options} -c lock_timeout={lockSeconds * 1000}".TrimStart();
         return builder;
