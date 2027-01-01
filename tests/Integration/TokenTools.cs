@@ -44,6 +44,12 @@ internal static class TokenTools
 
     public static string WithoutAlgorithm(string token) => $"{Encoded("""{"alg":"none","typ":"JWT"}""")}.{token.Split('.')[1]}.";
 
+    public static string SignedWithHs384(string token, byte[] key)
+    {
+        var content = $"{Encoded("""{"alg":"HS384","typ":"JWT"}""")}.{token.Split('.')[1]}";
+        return $"{content}.{Base64Url.EncodeToString(HMACSHA384.HashData(key, Encoding.ASCII.GetBytes(content)))}";
+    }
+
     public static string WithOtherFirstLetterOfSignature(string token)
     {
         var parts = token.Split('.');

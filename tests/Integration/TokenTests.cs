@@ -41,6 +41,8 @@ public sealed class TokenTests
             ("first letter of the signature", TokenTools.WithOtherFirstLetterOfSignature),
             ("another key", TokenTools.SignedWithAnotherKey),
             ("algorithm none", TokenTools.WithoutAlgorithm),
+            // Not in the plan: the right key, but an algorithm that the application never uses.
+            ("algorithm HS384", token => TokenTools.SignedWithHs384(token, key)),
             ("other issuer", token => TokenTools.Changed(token, key, payload => payload["iss"] = "other")),
             ("other audience", token => TokenTools.Changed(token, key, payload => payload["aud"] = "other")),
             ("end 1 hour ago", token => TokenTools.Changed(token, key, payload => payload["exp"] = anHourAgo)),

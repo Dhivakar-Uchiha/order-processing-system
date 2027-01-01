@@ -29,7 +29,7 @@ public sealed class LockTimeoutTests
             {
                 answer.Answer.IsRefused(503, "try_again");
                 Assert.Equal(1, answer.Answer.RetryAfter);
-                Assert.InRange(answer.Seconds, 4.9, 7);
+                Assert.InRange(answer.Seconds, 5, 7);
             });
         }
 
