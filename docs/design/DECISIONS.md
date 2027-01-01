@@ -2,7 +2,7 @@
 
 | Version | Status | Approved on | Author and project owner |
 |---|---|---|---|
-| 2 | Approved | 01/01/2027 | Dhivakar Sathiyamoorthi |
+| 3 | Approved | 01/01/2027 | Dhivakar Sathiyamoorthi |
 
 ## D-001 One application, divided into modules
 - Status: ACCEPTED on 01/01/2027
@@ -157,7 +157,7 @@
 - Decided by: recommended by AI, accepted by the project owner on 01/01/2027
 
 ## D-016 No Swagger page
-- Status: ACCEPTED on 01/01/2027
+- Status: REPLACED by D-017 on 01/01/2027. Accepted before on the same day
 - Requirements: SEC-001, NFR-006, NFR-011
 - Problem: an assessor wants to see and try the functions quickly.
 - Options: A) an open page with the description of all functions. B) a description file that is made during the build. C) one ready request for each function in `README.md`, and the contract in `SOFTWARE_DESIGN.md`. No file of its own, because NFR-006 has a closed list of files.
@@ -166,3 +166,25 @@
 - Look at it again when: another team writes a client. Then B is the next step.
 - Changed in version 2 (documentation only, decision of the project owner on 01/01/2027): NFR-006 now also allows supporting documents. `API.md` describes each function with a ready request, and `README.md` keeps the requests for the main way through the system. There is still no Swagger page, and the contract stays in `SOFTWARE_DESIGN.md`.
 - Decided by: recommended by AI, accepted by the project owner on 01/01/2027
+
+## D-017 Swagger page only in the environment Development
+- Status: ACCEPTED on 01/01/2027
+- Requirements: NFR-012, SEC-001
+- Problem: a reviewer wants to see and try all functions in the browser. D-016 left the page out, because it is open without a token.
+- Options: A) as before, no page. B) the page in every environment, behind a sign-in. C) the page and the description only in Development, made by the running application.
+- Decision and reason: C. A browser cannot send a token while it opens a page, so B would need a second way to sign in. In every other environment nothing of it is registered, so there is no address that could be left open by mistake. `Microsoft.AspNetCore.OpenApi` comes from the maker of the framework; of Swashbuckle only the page is used.
+- How it is described: each function carries a passive `FunctionDescription`. The usual metadata for a body (`Accepts`) is not used, because it changes the routing: a wrong kind of body would be refused before the sign-in is checked. Limits come from the same settings as the checks, codes from the same `Refusal`.
+- Cost and disadvantages: two packages more in the program, also where they are not used; a new function needs a description, and a test fails if it has none.
+- Look at it again when: another team needs the description outside Development. Then it is saved as a file during the release.
+- Decided by: the project owner on 01/01/2027; details recommended by AI
+
+## D-018 Limit for successful sign-ins
+- Status: ACCEPTED on 01/01/2027
+- Requirements: SEC-014, BR-021
+- Problem: only failures were limited. Whoever knows one right password could sign in without end. Each time the slow hash is calculated, and a session and an audit entry are saved.
+- Options: A) no limit. B) count all attempts of a user name together. C) count the successful ones on their own, in the same place as the failures.
+- Decision and reason: C. With B wrong passwords of somebody else would use up the number, so a stranger could shut a user out. With C only right passwords count. The limit is asked before the password is checked, because the hash is the expensive part.
+- Number: 10 in 15 minutes. A session ends after 5 minutes without a request, so one device needs at most about 3 sign-ins in this time.
+- Cost and disadvantages: while the limit holds, a wrong password for this name gets 429 and not 401. So a stranger can see that this name exists and is used often. Sign-up already shows taken names (R-008).
+- Look at it again when: several instances run (A-014), or one account is used by many devices.
+- Decided by: the project owner on 01/01/2027; number and details recommended by AI

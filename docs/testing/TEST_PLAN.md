@@ -2,9 +2,12 @@
 
 | Version | Status | Approved on | Author and project owner |
 |---|---|---|---|
-| 1 | Approved | 01/01/2027 | Dhivakar Sathiyamoorthi |
+| 2 | Approved | 01/01/2027 | Dhivakar Sathiyamoorthi |
 
-130 cases (2 UNIT, 43 INTEGRATION, 81 API, 4 MANUAL) cover all 166 acceptance criteria. This page is a plan: nothing has been executed yet.
+133 cases (2 UNIT, 43 INTEGRATION, 84 API, 4 MANUAL) cover all 171 acceptance criteria. This page is the plan; the results are in `TEST_RESULTS.md`.
+
+**Changed in version 2**, decisions of the project owner on 01/01/2027: TC-132 and TC-133 for the Swagger page (NFR-012), TC-134 for successful sign-ins (SEC-014). TC-088, TC-093 and TC-129 are stricter, so that
+each of their protections is proved on its own. Section 4 has its results.
 
 ## 1. Strategy
 
@@ -197,6 +200,9 @@ state row, and the deletion of a product or an account that an order points to.
 | TC-129 | SEC-004, FR-010, FR-008, FR-005, SEC-015 | SQL inside a value is only text | negative | P1 | API |
 | TC-130 | BR-021, BR-010, SEC-012, SEC-014 | Changed settings are really used | positive | P1 | API |
 | TC-131 | FR-008, BR-018, FR-004, NFR-003 | The commit gets no answer | recovery | P1 | INTEGRATION |
+| TC-132 | NFR-012, SEC-001 | Description of the interface in Development | positive | P2 | API |
+| TC-133 | NFR-012, SEC-001 | No description outside Development | negative | P1 | API |
+| TC-134 | SEC-014, SEC-006 | Limit for successful sign-ins | negative | P1 | API |
 | TC-082 | NFR-011 | Start with the guide alone | manual | P1 | MANUAL |
 | TC-083 | FR-007 | Record of AI use | manual | P1 | MANUAL |
 | TC-084 | NFR-006 | Content of the submission repository | manual | P1 | MANUAL |
@@ -718,9 +724,9 @@ state row, and the deletion of a product or an account that an order points to.
 
 #### TC-088 Every function without a valid token
 - Requirement and criterion: SEC-001, SEC-016; SEC-001 no. 3
-- Given and steps: All functions except the two open ones and an unknown address, with: no token; text; and tokens made from the one of an **open** session that differ in exactly one point: first letter of the signature, another key, algorithm `none`, other issuer, other audience, end 1 hour ago, unknown session number. The unchanged token before and after
+- Given and steps: All functions except the two open ones and an unknown address, with: no token; text; and tokens made from the one of an **open** session that differ in exactly one point: first letter of the signature, another key, algorithm `none`, algorithm HS384, the second name of HS256 (`http://www.w3.org/2001/04/xmldsig-more#hmac-sha256`) with a right signature, other issuer, other audience, end 1 hour ago, unknown session number. The unchanged token before and after
 - Expected: 401 `not_signed_in` each time, the same text, no reason. Nothing changes. The unchanged token works both times
-- Would fail if: one of the checks is switched off: a forged token that is wrong in two points would hide it
+- Would fail if: one of the checks is switched off: a forged token that is wrong in two points would hide it. Only the second name of HS256 shows that the list of allowed algorithms is missing
 
 #### TC-089 The signing key is replaced
 - Requirement and criterion: SEC-001, SEC-012; SEC-001 no. 3
@@ -755,7 +761,7 @@ state row, and the deletion of a product or an account that an order points to.
 #### TC-093 Order of somebody else
 - Requirement and criterion: SEC-003, SEC-006, FR-006, FR-002; SEC-003 no. 1, SEC-006 no. 7
 - Given and steps: Customer A has one PENDING and one PROCESSING order. Customer B reads and cancels both, then an ID that does not exist
-- Expected: 404 six times with exactly the same body except the reference number. Both orders are unchanged. 4 `access_refused` entries with order and account, none for the unknown ID
+- Expected: 404 six times with exactly the same body except the reference number. Both orders are unchanged, and PostgreSQL shows no transaction that touched them (`xmax`), not even one that was rolled back. 4 `access_refused` entries with order and account, none for the unknown ID
 - Would fail if: 403 shows that the order exists
 
 #### TC-094 Own orders in the list
@@ -971,8 +977,8 @@ state row, and the deletion of a product or an account that an order points to.
 #### TC-129 SQL inside a value is only text
 - Requirement and criterion: SEC-004, FR-010, FR-008, FR-005, SEC-015; SEC-004 no. 2
 - Given and steps: Product name `x'); DROP TABLE orders; --`; request key `' OR '1'='1`, sent by two customers, then again by the first one; filter `status=PENDING' OR '1'='1`; user name `a' OR '1'='1` at sign-up; the same name and `sample.user' --` at sign-in, both with the **right** password of the existing `sample.user`; password `' OR '1'='1` for an account that exists
-- Expected: 201, and the name is read back letter by letter; 201 and 201 with two own orders, then 200 with the first one; 400; 400; 401 `sign_in_failed` twice, no token and no session; 401. All tables exist, number of orders and products as expected
-- Would fail if: a value is put into the text of a statement: then `sample.user' --` with the right password signs in
+- Expected: 201, and the name is read back letter by letter; 201 and 201 with two own orders, then 200 with the first one; 400; 400; 401 `sign_in_failed` twice, no token and no session; 401. All tables exist, number of orders and products as expected. No value of a caller stands in the text of any statement, also not the harmless name `harmless.name`
+- Would fail if: a value is put into the text of a statement: also at the sign-in, where the rule for user names alone would stop these quotes
 
 #### TC-130 Changed settings are really used
 - Requirement and criterion: BR-021, BR-010, SEC-012, SEC-014
@@ -985,6 +991,24 @@ state row, and the deletion of a product or an account that an order points to.
 - Given and steps: The application reaches the database through the TCP relay. An interceptor tells the relay that a commit comes. a) Order with K1: the relay hands the commit on, waits for the answer of the database, throws it away and closes the connection. The same request with K1 again. b) The same with an order without a key, sent once. c) Order with K2: the relay closes before it hands the commit on. The same request with K2 again. d) Job, 2,500 PENDING orders: as a) at the commit of batch 2; the next run 300 seconds later. e) An interceptor ends the commit of an order with the failure that Npgsql gives after the time of a command
 - Expected: a) 503 `database_not_available`, and the order is saved; then 200 with this order, one order. b) 503, exactly one order: the application does not repeat it by itself. c) 503, nothing saved; then 201, one order. d) One `job_failed`; 2,000 PROCESSING, 500 PENDING; no advisory lock is left; the next run moves 500. 2,500 audit entries, none twice. e) 503 `database_not_available`, never `try_again`
 - Would fail if: the application repeats an operation after a lost connection, so one request makes two orders; or the same key gives a second order
+
+#### TC-132 Description of the interface in Development
+- Requirement and criterion: NFR-012, SEC-001; SEC-001 no. 4
+- Given and steps: Environment Development. a) Read `/openapi/v1.json` and open `/swagger/index.html`. b) The same with `MaxOrderLines` 3, `MaxLineQuantity` 7, `DefaultPageSize` 4, `MaxPageSize` 9. c) Call all 12 functions, with success and with refusals, and compare each answer with the description. d) Call each function without a token, and the Admin functions as a customer; an order with a wrong kind of body without a token
+- Expected: a) Exactly the 12 functions, each with role, status and codes as in a table written by hand; the bearer scheme at all except sign-up and sign-in; each function has a description; the page has three groups and answers 200. b) The rules of the fields show these numbers, and the fixed ones for price, names and password. c) Status, code, kind of content, fields and types fit. d) 401 each time, 403 for the customer; 401 and not 415
+- Would fail if: a function or a code is missing, a number is written by hand and not taken from the settings, or Development opens a function
+
+#### TC-133 No description outside Development
+- Requirement and criterion: NFR-012, SEC-001; SEC-001 no. 5
+- Given and steps: a) Environments Production, Staging and `Develop`: 7 addresses below `/swagger` and `/openapi`, without and with a session. b) The real program without the name of an environment. c) In TC-081: the delivered container, then the same with `ASPNETCORE_ENVIRONMENT=Development`
+- Expected: a) and b) 401 without a session, 404 `not_found` with one, as for every unknown address. c) The same, then 200
+- Would fail if: the page is registered everywhere, or the program starts in Development if nothing is set
+
+#### TC-134 Limit for successful sign-ins
+- Requirement and criterion: SEC-014, SEC-006; SEC-014 no. 10, SEC-014 no. 11, SEC-014 no. 12
+- Given and steps: a) 10 right sign-ins, 1 second apart, with capital and small letters and from two sources; then the right password from both, and a wrong one; an open session; another name. b) 10 right sign-ins at once one after the other; again 14:59 and 15:00 minutes later. c) 1 right sign-in at 10:00:00; at 10:14:00 8 right, 4 wrong, 1 right; at 10:15:01 4 wrong, 1 right; the right password at 10:15:02. d) `SignInsPerUserName` 3: 10 right sign-ins at the same moment, held at the table `accounts`. e) `SignInsPerUserName` 1: one attempt without a database, one whose session cannot be saved, then two right ones
+- Expected: a) 200 ten times; 429 with 891 seconds three times; the session works; 200 for the other name. No `sign_in_refused`, one `sign_in_limit_began`, 11 sessions. b) 429 with 1 second, then 200. c) All checked; then 429 with 838 seconds. d) Exactly 3 get 200 and 7 get 429; 3 sessions. e) 503, 500, 200, 429
+- Would fail if: successes are not counted, wrong passwords count as well, refused attempts make the limit longer, the 15 minutes are a fixed window, or many sign-ins at once pass
 
 ### Checked by a person
 
@@ -1021,51 +1045,53 @@ gets the result.
 
 | Invariant | Interleaving or situation | Case that must fail | Protection that is taken out | By | Proof that it can fail |
 |---|---|---|---|---|---|
-| NFR-007, BR-003 | The cancellation changed the row, the job waits | TC-034 | `status = 'PENDING'` in the batch of the job | independent check | open |
-| NFR-007, BR-003 | The job changed the row, the cancellation waits | TC-034 | `status = 'PENDING'` in the cancellation | independent check | open |
-| NFR-007, BR-003 | Two requests set SHIPPED | TC-029 | The expected status in the update | independent check | open |
-| BR-003 | The job moves the order between the update and the second reading | TC-030 | The repetition in `ChangeStatus` | implementation | open |
-| NFR-007, BR-012 | The second instance tries while the first works, one interval later | TC-042, TC-043 | The job lock | independent check | open |
-| NFR-007, BR-012 | The same, and the lock exists only inside the process | TC-042 a) and b) | The job lock, replaced by a lock of the program | independent check | open |
-| NFR-007, BR-012 | The second instance tries right after a short run of the first | TC-048, TC-051 | The condition on the last start in the claim | independent check | open |
-| BR-012 | The clock is set back | TC-050, TC-052 | The known start in the claim | implementation | open |
-| BR-012 | The run fails | TC-041 | `Pooling=false` of the job connection | implementation | open |
-| BR-012 | The process dies | TC-047 | The advisory lock, replaced by a mark in a table that the run clears at its end | implementation | open |
-| FR-004, NFR-009 | No database when the job is due | TC-053 d) | The catching of a failure in `JobTimer` | implementation | open |
-| FR-004 | The connection is slow | TC-053 c) | Start time taken after the lock: it is taken before the connection is opened | implementation | open |
-| FR-004 | The claim is slow | TC-053 a) | Next due time from the stored start: it is counted from the end of the claim | implementation | open |
-| FR-004 | New orders arrive during a run | TC-055 | The time limit that is fixed at the start | implementation | open |
-| FR-004 | The application stops during a batch | TC-054 | The waiting for the open batch | implementation | open |
-| NFR-007, BR-014 | The order has read the prices, a change or a deactivation comes before its lines are saved | TC-066 a), TC-067 a) | `FOR SHARE`; then the lock without an open transaction | independent check | open |
-| NFR-007, BR-019 | The price changed before the order got its lock | TC-066 b), TC-004 | The comparison of the prices | independent check | open |
-| BR-015 | Price and price | TC-063 | `FOR UPDATE` | implementation | open |
-| BR-015 | Price and deactivation | TC-064 | `FOR UPDATE` and the writing of one column, both together: each of them alone is enough | implementation | open |
-| BR-016 | The entry fails after the change | TC-041, TC-072, TC-073 | The common transaction of change and entry | implementation | open |
-| BR-017 | Two inserts of one name; of one key | TC-104, TC-018 | The unique rule | implementation | open |
-| BR-017 | Two first starts | TC-115 | The setup lock | implementation | open |
-| BR-017 | The first start breaks off | TC-065 | The transaction of the setup | implementation | open |
-| BR-018 | Two orders with the same products in opposite order | TC-068 | The sorting before the lock | implementation | open |
-| BR-018 | Deadlock | TC-069 | The repetition | implementation | open |
-| BR-018 | Lock not free | TC-070 | `lock_timeout` | implementation | open |
-| FR-008 | Price change or deactivation between two equal requests | TC-019 | The second look-up of the key | implementation | open |
-| FR-008, FR-004 | The connection breaks during the commit | TC-131 | Repetition only after a deadlock: it also repeats after a lost connection | implementation | open |
-| FR-008 | Two requests with one key and other lines at the same moment | TC-018 | The comparison after the unique rule was hit | implementation | open |
-| SEC-001 | Forged token | TC-088, TC-123 | Each check of the token, one after the other: signature, issuer, audience, end | independent check | open |
-| SEC-002 | A customer calls an Admin function; a function without a rule | TC-090, TC-092 | The permission; the fallback rule | independent check | open |
-| SEC-003 | Order of somebody else | TC-093, TC-094 | The owner in the reading, the cancellation, the list and the total | independent check | open |
-| SEC-004 | SQL signs in a value; large body | TC-129, TC-095 | The parameter in the sign-in query; the reading of the body | independent check | open |
-| SEC-008 | Limit for each account | TC-101 | The account as the key of the count: it is the session | implementation | open |
-| SEC-008 | Places that are given back | TC-102, TC-098 | `GiveBack` | implementation | open |
-| SEC-011 | Same password twice | TC-106 | A fixed salt | implementation | open |
-| SEC-012 | No request; longest time; restart with longer times | TC-107, TC-108, TC-110 | One condition of the session after the other; the deletion at the start | independent check | open |
-| SEC-012 | The older request is saved last | TC-111 | `GREATEST` in the statement | implementation | open |
-| SEC-012 | The session cannot be checked | TC-098 | "Failed check" answered with 401 or let through | independent check | open |
-| SEC-014 | Many attempts at the same moment | TC-120 | The places for running checks, for the name and for the source | independent check | open |
-| SEC-014 | Failures spread over more than 15 minutes | TC-118, TC-119, TC-128 | The 15 minutes since the last one: they are a fixed window | implementation | open |
-| SEC-014 | Another address in the header | TC-118, TC-119 | The address of the connection: the header `X-Forwarded-For` is trusted | implementation | open |
-| SEC-014 | One name from two sources | TC-117 | The name alone as the key: the source is part of it | implementation | open |
-| SEC-015 | Unknown name | TC-122 | The dummy hash | implementation | open |
-| SEC-017 | A request fails unexpectedly | TC-097, TC-124 | The text of the failure in the answer; the body in the log | independent check | open |
+| NFR-007, BR-003 | The cancellation changed the row, the job waits | TC-034 | `status = 'PENDING'` in the batch of the job | independent check | failed as required, 01/01/2027 |
+| NFR-007, BR-003 | The job changed the row, the cancellation waits | TC-034 | `status = 'PENDING'` in the cancellation | independent check | failed as required, 01/01/2027 |
+| NFR-007, BR-003 | Two requests set SHIPPED | TC-029 | The expected status in the update | independent check | failed as required, 01/01/2027 |
+| BR-003 | The job moves the order between the update and the second reading | TC-030 | The repetition in `ChangeStatus` | implementation | failed as required, 01/01/2027, seen by the author |
+| NFR-007, BR-012 | The second instance tries while the first works, one interval later | TC-042, TC-043 | The job lock | independent check | failed as required, 01/01/2027 |
+| NFR-007, BR-012 | The same, and the lock exists only inside the process | TC-042 a) and b) | The job lock, replaced by a lock of the program | independent check | failed as required, 01/01/2027 |
+| NFR-007, BR-012 | The second instance tries right after a short run of the first | TC-048, TC-051 | The condition on the last start in the claim | independent check | failed as required, 01/01/2027 |
+| BR-012 | The clock is set back | TC-050, TC-052 | The known start in the claim | implementation | failed as required, 01/01/2027, seen by the author |
+| BR-012 | The run fails | TC-041 | `Pooling=false` of the job connection | implementation | failed as required, 01/01/2027, seen by the author |
+| BR-012 | The process dies | TC-047 | The advisory lock, replaced by a mark in a table that the run clears at its end | implementation | failed as required, 01/01/2027, seen by the author |
+| FR-004, NFR-009 | No database when the job is due | TC-053 d) | The catching of a failure in `JobTimer` | implementation | failed as required, 01/01/2027, seen by the author |
+| FR-004 | The connection is slow | TC-053 c) | Start time taken after the lock: it is taken before the connection is opened | implementation | failed as required, 01/01/2027, seen by the author |
+| FR-004 | The claim is slow | TC-053 a) | Next due time from the stored start: it is counted from the end of the claim | implementation | failed as required, 01/01/2027, seen by the author |
+| FR-004 | New orders arrive during a run | TC-055 | The time limit that is fixed at the start | implementation | failed as required, 01/01/2027, seen by the author |
+| FR-004 | The application stops during a batch | TC-054 | The waiting for the open batch | implementation | failed as required, 01/01/2027, seen by the author |
+| NFR-007, BR-014 | The order has read the prices, a change or a deactivation comes before its lines are saved | TC-066 a), TC-067 a) | `FOR SHARE`; then the lock without an open transaction | independent check | failed as required, 01/01/2027 |
+| NFR-007, BR-019 | The price changed before the order got its lock | TC-066 b), TC-004 | The comparison of the prices | independent check | failed as required, 01/01/2027 |
+| BR-015 | Price and price | TC-063 | `FOR UPDATE` | implementation | failed as required, 01/01/2027, seen by the author |
+| BR-015 | Price and deactivation | TC-064 | `FOR UPDATE` and the writing of one column, both together: each of them alone is enough | implementation | failed as required, 01/01/2027, seen by the author |
+| BR-016 | The entry fails after the change | TC-041, TC-072, TC-073 | The common transaction of change and entry | implementation | failed as required, 01/01/2027, seen by the author |
+| BR-017 | Two inserts of one name; of one key | TC-104, TC-018 | The unique rule | implementation | failed as required, 01/01/2027, seen by the author |
+| BR-017 | Two first starts | TC-115 | The setup lock | implementation | failed as required, 01/01/2027, seen by the author |
+| BR-017 | The first start breaks off | TC-065 | The transaction of the setup | implementation | failed as required, 01/01/2027, seen by the author |
+| BR-018 | Two orders with the same products in opposite order | TC-068 | The sorting before the lock | implementation | failed as required, 01/01/2027, seen by the author |
+| BR-018 | Deadlock | TC-069 | The repetition | implementation | failed as required, 01/01/2027, seen by the author |
+| BR-018 | Lock not free | TC-070 | `lock_timeout` | implementation | failed as required, 01/01/2027, seen by the author |
+| FR-008 | Price change or deactivation between two equal requests | TC-019 | The second look-up of the key | implementation | failed as required, 01/01/2027, seen by the author |
+| FR-008, FR-004 | The connection breaks during the commit | TC-131 | Repetition only after a deadlock: it also repeats after a lost connection | implementation | failed as required, 01/01/2027, seen by the author |
+| FR-008 | Two requests with one key and other lines at the same moment | TC-018 | The comparison after the unique rule was hit | implementation | failed as required, 01/01/2027, seen by the author |
+| SEC-001 | Forged token | TC-088, TC-123 | Each check of the token, one after the other: signature, issuer, audience, end, list of algorithms | independent check | failed as required, 01/01/2027; the list of algorithms only after the case was made stricter, seen by the author |
+| SEC-002 | A customer calls an Admin function; a function without a rule | TC-090, TC-092 | The permission; the fallback rule | independent check | failed as required, 01/01/2027 |
+| SEC-003 | Order of somebody else | TC-093, TC-094 | The owner in the reading, the cancellation, the list and the total | independent check | failed as required, 01/01/2027; the owner in the cancellation only after the case was made stricter, seen by the author |
+| SEC-004 | SQL signs in a value; large body | TC-129, TC-095 | The parameter in the sign-in query; the reading of the body | independent check | failed as required, 01/01/2027; the parameter only after the case was made stricter, seen by the author |
+| SEC-008 | Limit for each account | TC-101 | The account as the key of the count: it is the session | implementation | failed as required, 01/01/2027, seen by the author |
+| SEC-008 | Places that are given back | TC-102, TC-098 | `GiveBack` | implementation | failed as required, 01/01/2027, seen by the author |
+| SEC-011 | Same password twice | TC-106 | A fixed salt | implementation | failed as required, 01/01/2027, seen by the author |
+| SEC-012 | No request; longest time; restart with longer times | TC-107, TC-108, TC-110 | One condition of the session after the other; the deletion at the start | independent check | failed as required, 01/01/2027 |
+| SEC-012 | The older request is saved last | TC-111 | `GREATEST` in the statement | implementation | failed as required, 01/01/2027, seen by the author |
+| SEC-012 | The session cannot be checked | TC-098 | "Failed check" answered with 401 or let through | independent check | failed as required, 01/01/2027 |
+| SEC-014 | Many attempts at the same moment | TC-120 | The places for running checks, for the name and for the source | independent check | failed as required, 01/01/2027 |
+| SEC-014 | Failures spread over more than 15 minutes | TC-118, TC-119, TC-128 | The 15 minutes since the last one: they are a fixed window | implementation | failed as required, 01/01/2027, seen by the author |
+| SEC-014 | Another address in the header | TC-118, TC-119 | The address of the connection: the header `X-Forwarded-For` is trusted | implementation | failed as required, 01/01/2027, seen by the author |
+| SEC-014 | One name from two sources | TC-117 | The name alone as the key: the source is part of it | implementation | failed as required, 01/01/2027, seen by the author |
+| SEC-014 | Many successful sign-ins, one after the other and at the same moment | TC-134 | The count of the successes; then the places for running checks | implementation | failed as required, 01/01/2027, seen by the author |
+| NFR-012 | The program runs in Production | TC-133 | The condition on Development | implementation | failed as required, 01/01/2027, seen by the author |
+| SEC-015 | Unknown name | TC-122 | The dummy hash | implementation | failed as required, 01/01/2027, seen by the author |
+| SEC-017 | A request fails unexpectedly | TC-097, TC-124 | The text of the failure in the answer; the body in the log | independent check | failed as required, 01/01/2027 |
 
 **Scenarios of the design.** All 30 from `SOFTWARE_DESIGN.md`, table of the test scenarios, are taken over, in the order of that table: TC-019, TC-053, TC-053, TC-095, TC-096, TC-030,
 TC-102, TC-102, TC-050, TC-051, TC-098, TC-041, TC-070, TC-041, TC-052, TC-054, TC-115, TC-110, TC-110, TC-111, TC-125, TC-120, TC-120, TC-120, TC-092, the technical check
@@ -1097,7 +1123,7 @@ of the modules, TC-024 with TC-023, TC-021, TC-013, TC-002 and TC-092, TC-126, T
 | Correct and wrong password | TC-087, TC-122 |
 | Duplicate user name | TC-103, TC-104, TC-121 |
 | Password salt | TC-106 |
-| Login attempts | TC-117, TC-118, TC-120, TC-128 |
+| Login attempts | TC-117, TC-118, TC-120, TC-128; successful ones TC-134 |
 | Missing, malformed, expired and revoked token | TC-088, TC-089, TC-107 |
 | Token signature | TC-088, TC-123 |
 | Idle expiry | TC-107 |
@@ -1107,6 +1133,7 @@ of the modules, TC-024 with TC-023, TC-021, TC-013, TC-002 and TC-092, TC-126, T
 | Refresh rotation and reuse | not applicable, because there is no refresh token: the approved values of the login say "No renewal without a new sign-in" |
 | Concurrent refresh | not applicable, because there is no refresh token. Two requests of one session at the same moment: TC-111 |
 | Role without permission | TC-090, TC-091, TC-092 |
+| Description of the interface | TC-132, TC-133 |
 | Data of another user | TC-093, TC-094 |
 | Manipulated identifiers | TC-021, TC-093 |
 | Privilege escalation | TC-090, TC-114, TC-123 |

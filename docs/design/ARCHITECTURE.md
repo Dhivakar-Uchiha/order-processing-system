@@ -2,7 +2,7 @@
 
 | Version | Status | Approved on | Author and project owner |
 |---|---|---|---|
-| 1 | Approved | 01/01/2027 | Dhivakar Sathiyamoorthi |
+| 2 | Approved | 01/01/2027 | Dhivakar Sathiyamoorthi |
 
 ## 1. Summary
 
@@ -189,7 +189,7 @@ refused: `SOFTWARE_DESIGN.md`, "Reading a request".
 | Operation | Caller | Success | Refusals (status, code) | Repeated |
 |---|---|---|---|---|
 | `POST /api/accounts` sign up | Visitor | 201 | 400 `invalid_input`; 409 `user_name_taken`; 429 `too_many_requests` | 409 |
-| `POST /api/sessions` sign in | Visitor | 200 with the token | 401 `sign_in_failed`; 429 `too_many_requests` | A further session |
+| `POST /api/sessions` sign in | Visitor | 200 with the token | 400 `invalid_input`; 401 `sign_in_failed`; 429 `too_many_requests` | A further session |
 | `GET /api/products` | Customer, Admin | 200, a page | 400 `invalid_input` | Same answer |
 | `POST /api/products` | Admin | 201 | 400 `invalid_input`; 403 `not_allowed` | A second product (A-020) |
 | `PUT /api/products/{id}/price` | Admin | 200 | 400 `invalid_input`; 403 `not_allowed`; 404 `not_found` | No change, no second audit entry |
@@ -199,6 +199,8 @@ refused: `SOFTWARE_DESIGN.md`, "Reading a request".
 | `GET /api/orders?status=&page=&pageSize=` | Customer (own), Admin (all) | 200, a page with the total number | 400 `invalid_input` | Same answer |
 | `POST /api/orders/{id}/cancel` | Customer (own) | 200 | 403 `not_allowed` (Admin); 404 `not_found`; 409 `wrong_status` | 409 `wrong_status` with CANCELLED |
 | `PUT /api/orders/{id}/status` | Admin | 200 | 400 `invalid_input`; 403 `not_allowed`; 404 `not_found`; 409 `wrong_status` | 409 `wrong_status` |
+
+In the environment Development two more addresses answer without a token: `/openapi/v1.json` and the page `/swagger` (NFR-012, D-017). Everywhere else they are unknown.
 
 One split everywhere: 400 means that the request itself is wrong, 409 that it does not fit the present state. Error format: Problem Details
 (RFC 9457) with `code` and `referenceNumber`.
@@ -263,7 +265,7 @@ earlier version; migrations only add in this project. Details: `INFRASTRUCTURE_D
 
 ## Scalability and reliability
 
-- **First limit**: the database, because each request also writes the time of the last request into the session. Not measured yet (NFR-001).
+- **First limit**: the database, because each request also writes the time of the last request into the session. Measured values: `TEST_RESULTS.md`.
 - **Several instances** work for orders, products, sessions and the job. Only the limits on requests and sign-in count for each instance (A-014).
 - **Clocks**: instances compare times with the database rows, so their clocks must agree. On one computer they do.
 - **Crash**: a transaction is complete or gone. Saved orders survive a restart (NFR-003); the data is on a volume.
@@ -287,6 +289,7 @@ earlier version; migrations only add in this project. Details: `INFRASTRUCTURE_D
 | NFR-003, NFR-004 | Database volume; section 9 |
 | NFR-005, NFR-007 | Test plan; tests on the real database |
 | NFR-008, NFR-010 | Platform, system log (D-007) |
+| NFR-012 | Start, `InterfaceDescription` (D-017) |
 | SEC-001 to SEC-017 | `SECURITY_DESIGN.md`, section "Scope" |
 
 ## 12. Not built, and why
@@ -297,7 +300,7 @@ earlier version; migrations only add in this project. Details: `INFRASTRUCTURE_D
 | Cache | No measured need; a stale price would break BR-014 |
 | Job library | One timer and one lock are enough (D-003) |
 | Generic repository, mediator, own unit of work | EF Core already does this; see `PATTERN_DECISIONS.md` |
-| Page with the interface description (Swagger) | SEC-001 asks for a token at every other function. `README.md` gets ready requests instead (D-016) |
+| Page with the interface description (Swagger) outside Development | SEC-001 asks for a token at every other function. In Development it exists (D-017) |
 | Health check, sign out, stock and the other ideas of requirements section 13 | Not approved |
 
 ## 13. Evolution (future, not planned)

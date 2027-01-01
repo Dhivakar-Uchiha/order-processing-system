@@ -2,7 +2,7 @@
 
 | Version | Status | Approved on | Author and project owner |
 |---|---|---|---|
-| 2 | Approved | 01/01/2027 | Dhivakar Sathiyamoorthi |
+| 3 | Approved | 01/01/2027 | Dhivakar Sathiyamoorthi |
 
 Fixed: names of the modules, public methods, statuses, error codes, SQL rules. Free: private methods and the split into files inside a module.
 
@@ -11,7 +11,7 @@ Fixed: names of the modules, public methods, statuses, error codes, SQL rules. F
 ```
 src/OrderProcessing/            the application, one project
   Program.cs                    start: settings, setup, pipeline
-  Start/                        SystemSetup, request pipeline, permissions; may use all modules, no module uses it
+  Start/                        SystemSetup, request pipeline, permissions, InterfaceDescription; may use all modules, no module uses it
   Accounts/                     sign-up, sign-in, FirstAdmin, SessionGate, SignInLimiter, RequestLimiter, PasswordHasher
   Products/                     endpoints, ProductCatalog
   Orders/                       endpoints, CreateOrder, CancelOrder, ChangeStatus, OrderQueries, OrderStatus
@@ -39,11 +39,10 @@ type of another module only to declare a foreign key. Three things that cross a 
 Tests read the settings and the database address like the application does.
 
 Packages: `Npgsql.EntityFrameworkCore.PostgreSQL` 10.0.4, `Microsoft.AspNetCore.Authentication.JwtBearer` 10.0.16, `NSec.Cryptography` 26.4.0,
-`Serilog.AspNetCore` 11.0.1, `Serilog.Sinks.File` 8.0.0. Tests: `xunit.v3` 4.0.4, `Microsoft.AspNetCore.Mvc.Testing` 10.0.16,
-`Microsoft.Extensions.TimeProvider.Testing` 10.11.1. Read on nuget.org on 01/01/2027; the first task proves that they work together. `dotnet test --logger trx` probably
-also needs `Microsoft.NET.Test.Sdk` and `xunit.runner.visualstudio`; their versions are not looked up yet and are fixed in the first task. Only for
-writing migrations, not part of the running application: `Microsoft.EntityFrameworkCore.Design` and the tool `dotnet-ef`, both in the version of EF Core that the Npgsql package
-brings in (10.0.15 or later); also fixed in the first task.
+`Serilog.AspNetCore` 11.0.1, `Serilog.Sinks.File` 8.0.0; for the Swagger page `Microsoft.AspNetCore.OpenApi` 10.0.16 and `Swashbuckle.AspNetCore.SwaggerUI` 11.0.1. Tests: `xunit.v3` 4.0.4, `Microsoft.AspNetCore.Mvc.Testing` 10.0.16,
+`Microsoft.Extensions.TimeProvider.Testing` 10.11.1, `Microsoft.NET.Test.Sdk` 18.13.0, `xunit.runner.visualstudio` 4.0.2. Only for
+writing migrations, not part of the running application: `Microsoft.EntityFrameworkCore.Design` and the tool `dotnet-ef`, both 10.0.16. All versions stand in
+`Directory.Packages.props`, also those of indirect packages that are raised because of known weaknesses.
 
 ## Types and methods
 
@@ -53,25 +52,27 @@ brings in (10.0.15 or later); also fixed in the first task.
 | `Currencies` | static class | The allowed currency codes: a fixed list in the code of the ISO 4217 codes with two decimals, with source and date. Not the culture data of .NET, because the small container image does not have it | `IsAllowed(code)` | `AppSettings`, tests |
 | `SigningKey` | class, one for the application | Holds the key of the tokens in memory (D-005) | `Set(bytes)`, once; `Value` | `SystemSetup` writes; `SessionGate` and the token check read |
 | `Permissions` | static class | The names of the permissions. Which role has which one stands in `Start/` | Constants | Endpoints, pipeline |
-| `RequestReader` | class | Reads body, query, header and ID of a request by one rule (section "Reading a request") | `ReadBodyAsync<T>(request, ct)`; `ReadPage(request)`; `ReadId(text)`: value or refusal | Endpoints |
+| `RequestReader` | class | Reads body, query, header and ID of a request by one rule (section "Reading a request") | `ReadWholeBodyAsync(request, ct)`; `ReadBodyAsync<T>(request, ct)`; `ReadPage(request, errors, otherNames)`; `ReadQueryValue(request, name, errors)`; `ReadId(text)`: value or refusal | Endpoints, pipeline |
+| `FunctionDescription` | record | What a function takes and gives, for the Swagger page only (D-017). It changes nothing in how a request is handled | `Describe(description)` at an endpoint | Endpoints write, `InterfaceDescription` reads |
+| `InterfaceDescription` | static class | NFR-012: description and page, only in Development | `AddInterfaceDescription(settings)`; `UseInterfaceDescription()` | Program |
 | `SystemSetup` | class | Two steps: migrations; then one transaction for everything else (section "Start") | `RunAsync(ct)`; fails with a message that names the setting | Program |
-| `FirstAdmin` | class | SEC-013 | `CreateIfMissingAsync(db, password, ct)` | `SystemSetup` |
-| `TransactionRunner` | class | One transaction with repetition after a deadlock | `RunAsync(work, ct)`: `work` gets a fresh `AppDbContext` for each attempt | Orders, Products, Accounts |
+| `FirstAdmin` | class | SEC-013 | `CreateIfMissingAsync(db, password, referenceNumber, ct)` | `SystemSetup` |
+| `TransactionRunner` | class | One transaction with repetition after a deadlock | `OpenAsync(ct)`: a context for reading; `RunAsync(work, ct)`: `work` gets a fresh `AppDbContext` for each attempt; `RunOnAsync(db, work, ct)`: the same on the connection of the job | All modules |
 | `Refusal` | record | An expected refusal | `Code`, `Message`, `Details`; mapped to a status in one place | All use cases |
 | `RequestInfo` | class, one for each request | Reference number, account ID, role | Properties | Pipeline, all use cases |
 | `CreateOrder` | class | FR-001, FR-008 | `RunAsync(customerId, lines, requestKey, ct)`: order and "is new", or a refusal | Endpoint |
 | `CancelOrder` | class | FR-006 | `RunAsync(customerId, orderId, ct)`: order or refusal | Endpoint |
 | `ChangeStatus` | class | FR-003 | `RunAsync(accountId, orderId, target, ct)`: order or refusal | Endpoint |
-| `OrderQueries` | class | FR-002, FR-005 | `GetAsync(orderId, owner, ct)`; `ListAsync(owner, status, page, pageSize, ct)`; `owner` is empty for an Admin. Gets the names of the products from `ProductCatalog` | Endpoints |
+| `OrderQueries` | class | FR-002, FR-005 | `GetAsync(orderId, owner, ct)`; `ListAsync(owner, status, page, ct)` with page and size in one `PageRequest`; `owner` is empty for an Admin. Gets the names of the products from `ProductCatalog` | Endpoints |
 | `OrderStatus` | enum with a static table | Legal moves | `Before(target)`: the status that is expected, or none | `ChangeStatus`, tests |
 | `PendingOrdersJob` | class | Lock and claim, then one run | `TryStartAsync(knownStart, ct)`: a started `JobRun` with its `startedAt`, or skipped with a reason and the stored start. `knownStart` is explained in "Background jobs". Closes the connection itself unless it returns a started run | `JobTimer`, tests |
 | `JobRun` | class | Moves the orders and owns the connection with the lock | `RunAsync(ct)`: number of moved orders. Never throws; closes the connection in every case | `JobTimer`, tests |
 | `JobTimer` | background service | Waits for the due time, starts a run, calculates the next due time | none | Host |
-| `ProductCatalog` | class | FR-009 to FR-011 | `LockForOrderAsync(db, ids, ct)`; `GetNamesAsync(db, ids, ct)`; `ListAsync`; `CreateAsync`; `ChangePriceAsync`; `SetActiveAsync`; `AddSamplesAsync(db, ct)` | Endpoints, `CreateOrder`, `OrderQueries`, `SystemSetup` |
-| `AuditWriter` | class | SEC-006 | `Add(db, entry)` inside a transaction; `WriteRefusalAsync(entry, ct)` alone, a failure goes to the system log | All modules |
+| `ProductCatalog` | class | FR-009 to FR-011 | `LockForOrderAsync(db, ids, ct)`; `GetNamesAsync(db, ids, ct)`; `ListAsync`; `CreateAsync`; `ChangePriceAsync`; `SetActiveAsync`; `AddSamplesAsync(db, referenceNumber, ct)` | Endpoints, `CreateOrder`, `OrderQueries`, `SystemSetup` |
+| `AuditWriter` | class | SEC-006 | `Add(db, entry)` inside a transaction; `WriteRefusalAsync(entry)` alone, never cancelled; a failure goes to the system log | All modules |
 | `SessionGate` | class | SEC-012 | `OpenAsync(db, accountId, ct)`: token; `EnterAsync(accountId, number, ct)`: role or none; `RemoveEndedAsync(db, idle, max, ct)` | Sign-in, pipeline, `SystemSetup` |
 | `PasswordHasher` | class | SEC-011 | `HashAsync(password, ct)`; `CheckAsync(password, stored, ct)` | Accounts |
-| `SignInLimiter` | class | SEC-014. Names are changed to small letters inside this class | `TryBegin(name, source)`: allowed, or time to wait; `End(name, source, outcome)` with `Success`, `Failure` or `NotChecked`: tells whether a limit has just begun; `TrySignUp(source)`; `RemoveOld()`, called by its own timer once a minute | Accounts |
+| `SignInLimiter` | class | SEC-014: failures of a name and of a source, successful sign-ins of a name, sign-ups of a source. Names are changed to small letters inside this class | `TryBegin(name, source)`: allowed, or time to wait; `End(name, source, outcome)` with `Success`, `Failure` or `NotChecked`: tells whether a limit has just begun; `TrySignUp(source)`; `RemoveOld()`, called by its own timer once a minute | Accounts |
 | `RequestLimiter` | class | SEC-008 | `TryEnter(accountId)`: a place, or time to wait and "first refusal of this minute"; `Confirm(place)` when the session was accepted; `GiveBack(place)` when it was not, or could not be checked; `RemoveOld()` like above. Only `Confirm` counts and can start a minute | Pipeline |
 
 No interfaces: there is one version of each type, and tests use the real ones. Time comes from `TimeProvider`, which the framework offers for this. The two
@@ -131,7 +132,8 @@ own end of the token, 8 hours, is not shown, because it does not decide.
 
 A sign-up is counted (`TrySignUp`) before its body is read, because refused ones count too (SEC-014).
 
-A refusal for wrong input names every field that failed a check. It never repeats the value that was sent:
+A refusal for wrong input names every field that failed a check. Only an order with more than 500 lines gets one error for `lines`, because thousands of errors would fill the
+memory. A refusal never repeats the value that was sent:
 
 ```json
 { "type": "about:blank", "title": "The input is not valid", "status": 400, "code": "invalid_input", "referenceNumber": "4f0c2a7d9be14c0e8f5a6b7c8d9e0f12",
@@ -223,13 +225,15 @@ Order of the pipeline in `Program.cs`:
    503 or 500, never 401, because nobody knows whether the session has ended
 5. `UseAuthorization`: permission. The fallback rule refuses everybody, so a function without a rule is closed and not open
 6. Size: **the body of every request is read before the function does anything.** A function that needs no body, GET and the catch-all included, reads it to its end and
-   ignores it. The web server has a limit of 262,144 bytes. It refuses at the first reading if the request names a larger length (`Content-Length`), else as soon
-   as the limit is passed. It applies this limit only while somebody reads, so this step is needed
+   ignores it. The application refuses above 262,144 bytes. It reads up to 2 MB to the end and throws the rest away, because a caller who is still sending would otherwise
+   see a broken connection and not the answer 413. Above 2 MB the web server refuses and closes the connection. It does this only while somebody reads, so this step is needed
 7. The function. The owner filter is inside each query of `OrderQueries` and in the update of `CancelOrder`
+
+Only in Development (D-017): the Swagger page stands before these steps; the description `/openapi/v1.json` goes through them like a function with `AllowAnonymous`.
 
 So a request that is too large never changes an order, a product or an account, but it is counted like every other refused one (SEC-008; for sign-up SEC-014, because
 `TrySignUp` comes before the reading). Steps 3 and 4 are left out for functions with `AllowAnonymous`. So an old token in the header never stops a new sign-in or sign-up. These two are the
-only functions with `AllowAnonymous`. A test goes through all functions and **fails** for each one that has neither a named permission nor is one of these
+only functions with `AllowAnonymous`; in Development the description of the interface is a third one. A test goes through all functions and **fails** for each one that has neither a named permission nor is one of these
 two; the catch-all function for unknown addresses has the rule "signed in". Rules and reasons: `SECURITY_DESIGN.md`.
 
 ## Start
@@ -362,8 +366,8 @@ Limit: an order that was placed before the clock was set back has a time in the 
 to this run alone and is opened **without the pool** (`Pooling=false`). A connection of the pool would stay open after a failure and keep the lock. So the lock is
 free after success, failure, a refused claim, a stop and a crash. `JobTimer` catches a failure of `TryStartAsync`, `JobRun` catches its own.
 
-**When the application stops**, the run is told at once, finishes the batch it is in and takes no further one. `JobTimer` waits for that, at most 20 seconds; the container
-gets 30. A batch that is cut off is rolled back. A run that stops early writes `job_failed` with the reason "application stops"; the rest waits for the next run.
+**When the application stops**, the run is told at once, finishes the batch it is in and takes no further one. `JobTimer` waits for that. The web server and the job are told at the same
+moment and share 20 seconds (`ServicesStopConcurrently`), so an open request cannot use up the time of the job; the container gets 30. A batch that is cut off is rolled back. A run that stops early writes `job_failed` with the reason "application stops"; the rest waits for the next run.
 
 **The number in `job_failed`** counts the orders of the batches that were saved before the failure. They stay in PROCESSING, so the entry must show them. If the
 run never started, the number is 0.

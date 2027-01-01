@@ -2,7 +2,7 @@
 
 | Version | Status | Approved on | Author and project owner |
 |---|---|---|---|
-| 2 | Approved | 01/01/2027 | Dhivakar Sathiyamoorthi |
+| 3 | Approved | 01/01/2027 | Dhivakar Sathiyamoorthi |
 
 The approved values stand in the requirements. This page says how they are kept.
 
@@ -10,7 +10,7 @@ The approved values stand in the requirements. This page says how they are kept.
 
 | ID | Class | In one line | Where in this design |
 |---|---|---|---|
-| SEC-001 | ADDITION | Sign-in gives a signed token; every other function needs it | Sign-in, Sessions and tokens |
+| SEC-001 | ADDITION | Sign-in gives a signed token; every other function needs it. Exception in Development: the description of the interface | Sign-in, Sessions and tokens; Roles and permissions |
 | SEC-002 | INFERRED | Two roles | Roles and permissions |
 | SEC-003 | SAFEGUARD | Own orders only | Data ownership |
 | SEC-004 | SAFEGUARD | 256 KB and limits of the input | Threats; checked before anything is saved. Size: `SOFTWARE_DESIGN.md`, "Login and access" |
@@ -38,7 +38,7 @@ The approved values stand in the requirements. This page says how they are kept.
 
   | Result | When | Effect on the counts |
   |---|---|---|
-  | Success | The session is saved | The count of the name starts again; the count of the source stays |
+  | Success | The session is saved | The failures of the name are forgotten, and one more success is counted for it; the count of the source stays |
   | Failure | The password was checked and is wrong, or the name is unknown | Counts for both, also if the audit entry cannot be written |
   | Not checked | The database failed, or the session could not be saved | None. The caller gets 503 if the database is not available or busy, 500 for another failure (BR-016: no session exists). Only if the commit gets no answer, a session may exist; nobody received its token (`SOFTWARE_DESIGN.md`, "Transactions and concurrency") |
 
@@ -46,6 +46,10 @@ The approved values stand in the requirements. This page says how they are kept.
   further attempt gets 429 with 1 second to wait, but **no limit begins**: only real failures start one. This short wait is an **addition** to SEC-014, which speaks only
   of failures; without it, many guesses at the same moment would pass. Each attempt gets its result even if the caller
   breaks the connection, so nobody can avoid the count in this way. One audit entry is written when a limit begins.
+- **Successful sign-ins** (SEC-014, D-018): at most `SignInsPerUserName`, 10 by default, for one user name in the last 15 minutes. Then 429 before the password is checked, with the
+  time until the oldest one is 15 minutes old. Wrong passwords never count here, so nobody can shut out somebody else; refused attempts do not make the limit longer; open
+  sessions go on. Checks that are still running take a place here too. While this limit holds, a wrong password gets 429 as well, unlike for an unknown name. This shows
+  that the name exists, which sign-up shows anyway (R-008), and that it was used often (D-018).
 - **An old token in the header** is not looked at during sign-in and sign-up.
 - **Source**: the network address of the connection; a header that names another one is ignored. It stays in memory only.
 - **Removal**: a timer runs once a minute, also when nobody calls. It removes every address and every typed name whose last attempt is 15 minutes
@@ -129,7 +133,8 @@ Nothing has to run when a session ends: an old record is simply no longer accept
 ## Roles and permissions
 
 The code asks for a permission, never for the name of a role. One table maps them. Everything is refused unless a rule allows it: a function for which
-somebody forgot the rule is closed for everybody (401 without a session, else 403), and a test fails for it. An unknown address gets 401 without a
+somebody forgot the rule is closed for everybody (401 without a session, else 403), and a test fails for it. Without a token only sign-up and sign-in answer, and
+in the environment Development the description of the interface with its page (D-017). It shows functions and rules but no stored data, and the functions themselves stay closed. An unknown address gets 401 without a
 session, else 404.
 
 | Permission | Admin | Customer | Filter on the data |
@@ -173,6 +178,7 @@ session, else 404.
 | Logs | Reading secrets or persons in them | Fixed list of fields; no bodies, queries or addresses; details of database errors are off | Criteria of SEC-017 |
 | Log of the database itself | PostgreSQL writes the values of a refused row, for example a taken user name or a password hash | Every database of this project runs with `log_error_verbosity=terse` and `log_min_error_statement=panic`; the guide names both for an own PostgreSQL, because the application has no right to set them | Cause both errors, then search the log of the database |
 | Repository | Secrets in files or in the history | Values only in `.env`, which Git ignores; gitleaks before each push | Criterion of SEC-007 |
+| Knowledge of the interface | Reading the Swagger page | Registered only in Development; else unknown address. The delivered `compose.yaml` names Production if nothing else is set | Criteria of SEC-001 |
 | Forged request from a web page | A browser sends a cookie by itself | Not possible here: there are no cookies, the token is in a header. Requests from other web pages (CORS) stay off | Not needed, because no cookie is used |
 
 SEC-017 and SEC-006 fit together: the audit log holds the old and the new price of a product as its own fields. It never holds a whole request.
@@ -180,7 +186,7 @@ SEC-017 and SEC-006 fit together: the audit log holds the old and the new price 
 ## Decisions
 
 D-004 token with session record, D-005 signing key, D-006 passwords, D-008 limits in memory, D-012 database password, D-015 no
-ASP.NET Core Identity. The approved values that
+ASP.NET Core Identity, D-017 Swagger page only in Development, D-018 limit for successful sign-ins. The approved values that
 differ from the usual proposal (no MFA, no recovery, 60 minutes) are in the requirements, section 8.
 
 ## Limits and later
@@ -191,7 +197,8 @@ differ from the usual proposal (no MFA, no recovery, 60 minutes) are in the requ
   so such headers are ignored.
 - **A stolen token** works until the session ends, because there is no sign out.
 - **A lost or known Admin password** cannot be replaced (R-011, SEC-009).
-- **Sign-in of the Admin can be slowed down** by somebody who enters wrong passwords for `admin`: then one attempt in 30 seconds is checked. An open session goes
+- **Sign-in of the Admin can be slowed down** by somebody who enters wrong passwords for `admin`: then one attempt in 30 seconds is checked. Whoever
+  goes on can take this attempt each time, so the Admin can be kept out for as long as the attack lasts. From one address it ends earlier, because of the limit for a source. An open session goes
   on. The project owner accepted this on 01/01/2027 for the local assignment ("Accept documented Admin login availability limitations", recorded decision).
 - **Leaked passwords** are not looked up in a list, and there is no MFA.
 - **If the clock of the computer is set back**, open sessions can last longer by this time. The limits are not affected, because they use a stopwatch.

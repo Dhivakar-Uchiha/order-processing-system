@@ -2,7 +2,7 @@
 
 | Version | Status | Approved on | Author and project owner |
 |---|---|---|---|
-| 1 | Approved | 01/01/2027 | Dhivakar Sathiyamoorthi |
+| 2 | Approved | 01/01/2027 | Dhivakar Sathiyamoorthi |
 
 Only a local setup is built. There is no cloud, no server on the internet and no cost.
 
@@ -56,12 +56,13 @@ administrator, because tests create and remove databases.
 | `AdminPassword`, 12 to 128 characters, in single quotes, so that Compose does not change a `$` | It runs without an Admin; nobody can ship an order or change a product |
 | `DB_PASSWORD`, a new random one of letters and digits, because it becomes part of a connection string | Compose stops before anything starts and names the value |
 
-Three technical settings belong to the computer and not to the business. Compose sets them; with `dotnet run` the person does:
+Four technical settings belong to the computer and not to the business. Compose sets them; with `dotnet run` the person does:
 
 | Setting | Meaning |
 |---|---|
 | `ConnectionStrings__Database` | Address, account and password of the database |
 | `LogFolder` | Folder of the system log |
+| `ASPNETCORE_ENVIRONMENT` | `Development` adds the Swagger page (D-017). Compose and the program use `Production` if it is not set |
 | `ConnectionStrings__TestDatabase` | Only for the tests: the database server on which they create their databases |
 
 All other settings of the requirements can be added with their names; without them the defaults count. In real use the secrets come from a secret store, for example
