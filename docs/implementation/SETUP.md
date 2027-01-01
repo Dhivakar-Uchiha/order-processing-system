@@ -54,17 +54,22 @@ $env:ConnectionStrings__Database = "Host=127.0.0.1;Port=5432;Database=order_proc
 $env:CurrencyCode = "INR"
 $env:AdminPassword = "YOUR-ADMIN-PASSWORD"
 $env:ASPNETCORE_URLS = "http://127.0.0.1:8080"
-dotnet run --project src/OrderProcessing --configuration Release
+dotnet run --project src/OrderProcessing --configuration Release --no-launch-profile
 ```
 
 ```bash
 # bash
 export ConnectionStrings__Database="Host=127.0.0.1;Port=5432;Database=order_processing;Username=order_app;Password=YOUR-DB-PASSWORD"
 export CurrencyCode=INR AdminPassword=YOUR-ADMIN-PASSWORD ASPNETCORE_URLS=http://127.0.0.1:8080
-dotnet run --project src/OrderProcessing --configuration Release
+dotnet run --project src/OrderProcessing --configuration Release --no-launch-profile
 ```
 
 The system log is written to the folder `logs`, or to the folder in `LogFolder`.
+
+**With Visual Studio 2026**: set the same variables in PowerShell and start it from there, so that it knows them: `start OrderProcessing.slnx`. `OrderProcessing` is the startup project; press Ctrl+F5, or F5 for the debugger.
+Visual Studio then writes `Properties/launchSettings.json` with an address of its own and the environment Development, so the [Swagger page](API.md#try-it-in-the-browser-with-swagger) is there.
+It may ask whether to trust two certificates. They are only for the `https` address: you can answer No and use the `http` address.
+Git ignores `launchSettings.json`, and `--no-launch-profile` in the commands above keeps it away from a start in the terminal.
 
 ## The first start
 

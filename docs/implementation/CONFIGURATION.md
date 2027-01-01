@@ -36,10 +36,14 @@ A lower limit counts for new orders only. Saved orders stay valid.
 | `RequestsPerMinute` | 120 | 1 to 10000 | Requests of one account |
 | `SignInFailuresPerUserName` | 5 | 1 to 100 | Failures in 15 minutes. Then one attempt every 30 seconds is checked |
 | `SignInFailuresPerSource` | 20 | 1 to 100 | Failures in 15 minutes for one address. Then the address waits 15 minutes |
+| `SignInsPerUserName` | 10 | 1 to 100 | Successful sign-ins in 15 minutes. Then the name waits until the oldest one is 15 minutes old. Open sessions go on |
 | `SignUpsPerSource` | 10 | 1 to 100 | Sign-ups in 15 minutes for one address |
 | `LogRetentionDays` | 30 | 1 to 365 | Older files of the system log are deleted |
 
-These counts are kept in the memory of each instance.
+These counts are kept in the memory of each instance and start again with it.
+
+**Which number for `SignInsPerUserName`?** One device needs at most about 3 sign-ins in 15 minutes, because a session ends only after 5 minutes without a request. If you lower `SessionIdleSeconds`, raise this number. The default of 10 is enough for several devices. Raise it if programs
+share one account, or let them keep their token.
 
 ## Places and ports
 
@@ -47,6 +51,7 @@ These counts are kept in the memory of each instance.
 |---|---|---|
 | `LogFolder` | `logs`, in the container `/logs` | Folder of the system log. Each instance needs its own |
 | `ASPNETCORE_URLS` | none; the container listens on 8080 | Address of the API without Docker, for example `http://127.0.0.1:8080` |
+| `ASPNETCORE_ENVIRONMENT` | `Production` | `Development` adds the [Swagger page](API.md#try-it-in-the-browser-with-swagger). It opens no function. Never use it for a system that others can reach |
 | `DB_PASSWORD` | none, required by Compose | Password of the database account. It counts only while the volume `data` is new |
 | `APP_PORT` | 8080 | Port of the API on this computer |
 | `TEST_DB_PORT` | 5434 | Port of the database of the tests |

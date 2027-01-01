@@ -26,6 +26,8 @@ Every version is fixed in one place: packages in `Directory.Packages.props`, the
 | Package | Version | Purpose |
 |---|---|---|
 | `Microsoft.AspNetCore.Authentication.JwtBearer` | 10.0.16 | Checks the token of a session |
+| `Microsoft.AspNetCore.OpenApi` | 10.0.16 | Description of the interface. Used only in Development |
+| `Swashbuckle.AspNetCore.SwaggerUI` | 11.0.1 | Page that shows it. Used only in Development |
 | `Npgsql.EntityFrameworkCore.PostgreSQL` | 10.0.4 | Entity Framework Core for PostgreSQL |
 | `NSec.Cryptography` | 26.4.0 | Argon2id for passwords |
 | `Serilog.AspNetCore` | 11.0.1 | System log |

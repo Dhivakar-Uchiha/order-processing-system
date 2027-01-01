@@ -49,6 +49,10 @@ After five failed starts Compose stops trying. Correct the value and run `docker
 | 409 `price_changed` | The price was changed after the customer saw it | Read the price in the answer, ask the customer, send again |
 | 400 `invalid_input` | `errors` names each field and its rule. An unknown field is refused too | Correct the request |
 | 415 | The header `Content-Type: application/json` is missing | Add it |
+| Visual Studio halts at a `JsonException` and the request gets no answer | The debugger shows an exception that the application handles itself, for a wrong number in a request | Press Continue, or start with Ctrl+F5 |
+| `/swagger` answers 401 or 404 | The page exists only in Development | Set `ASPNETCORE_ENVIRONMENT=Development` and start again ([API.md](API.md#try-it-in-the-browser-with-swagger)) |
+| Every function in Swagger answers 401 | No token, or the session has ended | Sign in, then **Authorize** with the new token, without the word Bearer |
+| 429 at a sign-in with the right password | 10 successful sign-ins in 15 minutes, or earlier failures | Wait as `Retry-After` says, or go on with an open session. `SignInsPerUserName` changes the number |
 | 429 | A limit is reached | Wait as many seconds as `Retry-After` says |
 | 503 `try_again` | Another operation holds the same row for too long. Nothing was changed | Repeat after `Retry-After` |
 | 503 `database_not_available` | No connection. **The result can be unknown** | Repeat an order with the same `Idempotency-Key`; otherwise read the record first |

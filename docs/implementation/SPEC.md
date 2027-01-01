@@ -32,13 +32,18 @@ All in `src/OrderProcessing/`. Types and tables of a module are used only in tha
 | `Accounts` | Sign-up, sign-in, sessions, limits | Audit, Platform | `SessionGate.cs`, `SignIn.cs`, `SignInLimiter.cs`, `RequestLimiter.cs` |
 | `Audit` | Audit log | Platform | `AuditWriter.cs` |
 | `Platform` | Settings, database, log, answers | no module | `AppSettings.cs`, `Refusal.cs`, `Database/TransactionRunner.cs` |
-| `Start` | Start of the system, checks of each request | all; nobody uses it | `SystemSetup.cs`, `RequestPipeline.cs`, `Access.cs` |
+| `Start` | Start of the system, checks of each request | all; nobody uses it | `SystemSetup.cs`, `RequestPipeline.cs`, `Access.cs`, `InterfaceDescription.cs` |
 
 Exceptions: the migrations, and `Orders/OrderTables.cs`, which names accounts and products for the foreign keys.
 
 ## Important workflows
 
 **Every request** (`Start/RequestPipeline.cs`): reference number, failure handling, token, place in the request limit, session, role, whole body up to its limit, then the function. The role comes from the database at each request, not from the token.
+
+**Sign in** (`Accounts/SignIn.cs`, `SignInLimiter.cs`): first the limits for the name and the address, then the password, then the session. A running check takes a place in each limit, so many requests at once cannot pass.
+Failures and successes of a name are counted apart.
+
+**Swagger page** (`Start/InterfaceDescription.cs`): registered only in the environment Development. It reads the `FunctionDescription` of each function.
 
 **Place an order** (`Orders/CreateOrder.cs`), in one transaction:
 
@@ -63,6 +68,7 @@ each in its own transaction. Only orders that existed at the start are moved, so
 - A refusal is a normal result (`Refusal`) and not an exception. Its status stands only in `Refusal.cs`.
 - A log entry has fixed fields (`Platform/Logging/SystemLog.cs`). Never log a body, name, address, token or the text of a failure.
 - A new function names its permission. Without one it is closed for everybody.
+- A new function needs a `.Describe(...)` with its answers and refusals. Do not use `.Accepts<T>()`: it changes the routing, so a wrong body would be refused before the sign-in is checked.
 - A new setting goes into `AppSettings.cs`, `compose.yaml`, `.env.example` and [CONFIGURATION.md](CONFIGURATION.md).
 - Warnings are errors. `dotnet format` must find nothing.
 

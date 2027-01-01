@@ -1,9 +1,63 @@
 # API
 
 Base address `http://127.0.0.1:8080/api`. This page describes what is implemented; the examples are real answers of the application. The approved contract is in
-[SOFTWARE_DESIGN.md](../design/SOFTWARE_DESIGN.md). There is no Swagger page, on purpose ([D-016](../design/DECISIONS.md)).
+[SOFTWARE_DESIGN.md](../design/SOFTWARE_DESIGN.md). In the environment Development there is also a Swagger page; see [Try it in the browser](#try-it-in-the-browser-with-swagger).
 
-[General rules](#general-rules) · [Accounts and sessions](#accounts-and-sessions) · [Products](#products) · [Orders](#orders) · [Refusals](#refusals) · [Limits](#limits)
+[Try it in the browser](#try-it-in-the-browser-with-swagger) · [General rules](#general-rules) · [Accounts and sessions](#accounts-and-sessions) · [Products](#products) · [Orders](#orders) · [Refusals](#refusals) · [Limits](#limits)
+
+## Try it in the browser with Swagger
+
+The page shows all 12 functions with their roles, fields, rules, answers and codes, and can send requests. It exists **only** in the environment Development. Everywhere else its
+addresses are answered like an unknown one: 401 without a session, 404 with one. The functions themselves need a token in Development too.
+
+**1. Start in Development.** With Docker, add this line to `.env` and start:
+
+```text
+ASPNETCORE_ENVIRONMENT=Development
+```
+
+```bash
+docker compose up --build --detach
+```
+
+Without Docker, set the variable in the terminal in which you start the application ([SETUP.md](SETUP.md#without-docker)):
+
+```powershell
+$env:ASPNETCORE_ENVIRONMENT = "Development"    # PowerShell
+```
+
+```bash
+export ASPNETCORE_ENVIRONMENT=Development      # bash
+```
+
+**2. Open** <http://127.0.0.1:8080/swagger>. The description for programs is at `/openapi/v1.json`.
+
+**3. Test.** Open a function, press **Try it out**, fill in the values, press **Execute**, and read **Server response**.
+
+| Step | Function | Do | Expect |
+|---|---|---|---|
+| 1 | `GET /api/orders` | Execute without a token | 401 `not_signed_in` |
+| 2 | `POST /api/accounts` | `{ "userName": "sample.user", "password": "invented-pass-1" }` | 201 |
+| 3 | `POST /api/sessions` | The same body. Copy the value of `accessToken` without the quotes | 200 |
+| 4 | **Authorize**, top right | Paste the token without the word Bearer. Authorize, Close | The locks are closed |
+| 5 | `GET /api/products` | Copy `id` and `price` of a product | 200, five sample products |
+| 6 | `POST /api/orders` | `{ "lines": [{ "productId": "<id>", "quantity": 2, "expectedPrice": <price> }] }` and any `Idempotency-Key` | 201, PENDING. The same once more: 200 and the same order |
+| 7 | `POST /api/orders` | The same with another `expectedPrice` and another key | 409 `price_changed` |
+| 8 | `GET /api/orders`, `GET /api/orders/{id}` | `status` PENDING; the `id` of the order | 200 |
+| 9 | `POST /api/orders/{id}/cancel` | Execute twice | 200 CANCELLED, then 409 `wrong_status` |
+| 10 | `POST /api/products` | Any body | 403 `not_allowed`: a customer is no Admin |
+| 11 | `POST /api/orders` | Place a further order with a new key, for the Admin | 201 |
+| 12 | `POST /api/sessions` | `admin` and the `AdminPassword` from `.env`. **Authorize**: Logout, then paste the new token | 200 |
+| 13 | `POST /api/products`, then `PUT .../price`, `POST .../deactivate`, `POST .../reactivate` | `{ "name": "Sample lamp", "price": 19.90 }`, then its `id` and `{ "price": 21.50 }` | 201, then 200 each time |
+| 14 | `PUT /api/orders/{id}/status` | `{ "status": "SHIPPED" }` with the order of step 11, at once | 409 `wrong_status`, because the job has not moved it yet |
+| 15 | the same | After the job has run, at most 5 minutes later: `SHIPPED`, then `DELIVERED` | 200 each time |
+
+Good to know:
+
+- A session ends after 5 minutes without a request. Then every function answers 401: sign in again and repeat step 4.
+- The page checks some values itself, for example `page` 0, and marks the field red without sending anything. Use PowerShell or bash to see the answer of the system.
+- After 10 successful sign-ins for one user name in 15 minutes the next one gets 429 ([Limits](#limits)).
+- Use invented data only. For the delivered state remove the line from `.env` and run `docker compose up --detach`.
 
 ## General rules
 
@@ -46,7 +100,7 @@ The body is the same as above. 200:
 { "accessToken": "eyJ...", "tokenType": "Bearer", "endsAt": "2027-01-01T10:26:39.993877Z", "idleSeconds": 300 }
 ```
 
-The session ends after `idleSeconds` without a request, and at the latest at `endsAt`. There is no renewal. Refusals: 401 `sign_in_failed`, 429.
+The session ends after `idleSeconds` without a request, and at the latest at `endsAt`. There is no renewal. Refusals: 400 `invalid_input`, 401 `sign_in_failed`, 429.
 
 ## Products
 
@@ -179,6 +233,9 @@ The form is Problem Details (RFC 9457), `application/problem+json`. Programs rea
 | Requests of one account | 120 in a minute | 429 until the minute ends |
 | Failed sign-ins for one user name | 5 in 15 minutes | One attempt every 30 seconds |
 | Failed sign-ins from one address | 20 in 15 minutes | 429 for 15 minutes |
+| Successful sign-ins for one user name | 10 in 15 minutes | 429 until the oldest one is 15 minutes old. Open sessions go on |
 | Sign-ups from one address | 10 in 15 minutes | 429 until the oldest one is 15 minutes old |
+
+Wrong passwords never count as successful sign-ins, so nobody can use up this limit for somebody else. `Retry-After` names the seconds to wait.
 
 A body above 2 MB, or one that is refused before it is read, can end in a broken connection instead of an answer.
