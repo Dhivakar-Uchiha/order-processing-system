@@ -223,7 +223,7 @@ public sealed class StartTests
             BEGIN RAISE EXCEPTION 'message-mark %', NEW USING DETAIL = NEW::text; END $$;
             CREATE TRIGGER repeat_values BEFORE INSERT ON accounts FOR EACH ROW EXECUTE FUNCTION repeat_values();
             """);
-        await using var program = ProgramProcess.Start(database.ConnectionString, ("AdminPassword", "secret-mark-8201"));
+        await using var program = ProgramProcess.Start(database.ConnectionString, ("AdminPassword", "an invented mark"));
         await EndedWithoutAPortAsync(program);
 
         foreach (var shown in new[] { "P0001", "DbUpdateException", "Npgsql.PostgresException", $"{nameof(FirstAdmin)}.{nameof(FirstAdmin.CreateIfMissingAsync)}" })
@@ -233,7 +233,7 @@ public sealed class StartTests
 
         var password = new NpgsqlConnectionStringBuilder(database.ConnectionString).Password;
         Assert.False(string.IsNullOrEmpty(password));
-        foreach (var hidden in new[] { password, "secret-mark-8201", "message-mark", "argon2" })
+        foreach (var hidden in new[] { password, "an invented mark", "message-mark", "argon2" })
         {
             Assert.DoesNotContain(hidden, program.Console, StringComparison.OrdinalIgnoreCase);
         }

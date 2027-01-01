@@ -5,7 +5,7 @@ namespace OrderProcessing.Tests.Unit;
 
 public sealed class StartFailuresTests
 {
-    private const string Secret = "secret-mark-8301";
+    private const string Secret = "an invented mark";
 
     [Fact]
     public void An_unexpected_failure_shows_types_and_places_without_messages()
