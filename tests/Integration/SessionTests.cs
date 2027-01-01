@@ -150,6 +150,34 @@ public sealed class SessionTests
         void MoveTo(int seconds) => clock.Advance(TestClock.TenOClock.AddSeconds(seconds) - clock.GetUtcNow());
     }
 
+    /// <summary>The second start ends the session by its shorter time. That must still be so at the third one (SEC-012).</summary>
+    [Fact(Timeout = Limit.Normal)]
+    public async Task TC_110_h_Two_restarts_with_other_times()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        var clock = new TestClock();
+        string? token;
+        await using (var first = await TestApp.StartAsync(database, options => options.Clock = clock))
+        {
+            token = (await first.CustomerAsync()).Caller.Token;
+        }
+
+        clock.AdvanceSeconds(10);
+        await using (await StartAsync("60"))
+        {
+        }
+
+        clock.AdvanceSeconds(90);
+        await using var last = await StartAsync("3600");
+        (await last.Visitor.WithToken(token).GetAsync("/api/orders")).IsRefused(401, "not_signed_in");
+
+        Task<TestApp> StartAsync(string idleSeconds) => TestApp.StartAsync(database, options =>
+        {
+            options.Clock = clock;
+            options.Settings["SessionIdleSeconds"] = idleSeconds;
+        });
+    }
+
     [Fact(Timeout = Limit.Normal)]
     public async Task TC_111_Several_sessions_and_two_requests_of_one_session()
     {

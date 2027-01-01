@@ -11,11 +11,15 @@ public sealed class RequestKeyTests
     [Fact(Timeout = Limit.Normal)]
     public async Task TC_014_Same_key_same_request()
     {
-        await using var scene = await OrderScene.StartAsync();
+        // A real clock shows more digits than PostgreSQL can store, and the repeated answer must still be the same.
+        await using var scene = await OrderScene.StartAsync(configure: options => options.Clock = new TestClock(TestClock.TenOClock.AddTicks(1_234_567)));
         Task<Answer> SendAsync() => scene.Customer.OrderAsync("K1", (scene.P1, 2, 10.50m));
 
         var first = (await SendAsync()).IsCreated();
-        Assert.Equal(first.Text, (await SendAsync()).IsOk().Text);
+        Assert.NotNull(first.Response.Headers.Location);
+        var second = (await SendAsync()).IsOk();
+        Assert.Equal(first.Text, second.Text);
+        Assert.Null(second.Response.Headers.Location);
         (await scene.Admin.SetPriceAsync(scene.P1, 12.00m)).IsOk();
         var third = (await SendAsync()).IsOk();
         Assert.Equal(first.Text, third.Text);

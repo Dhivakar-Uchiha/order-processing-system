@@ -119,6 +119,7 @@ public sealed class TestApp : IAsyncDisposable
         catch
         {
             await factory.DisposeAsync();
+            TryDelete(logFolder);
             throw;
         }
 
@@ -167,7 +168,7 @@ public sealed class TestApp : IAsyncDisposable
             // The last line may still be in writing.
             foreach (var line in text[..(text.LastIndexOf('\n') + 1)].Split('\n', StringSplitOptions.RemoveEmptyEntries))
             {
-                entries.Add(JsonDocument.Parse(line).RootElement.Clone());
+                entries.Add(JsonElement.Parse(line));
             }
         }
 
@@ -206,16 +207,16 @@ public sealed class TestApp : IAsyncDisposable
         await StopAsync();
         await _factory.DisposeAsync();
         // The program closes its log as the very last step, a moment after the host has stopped.
-        await UntilAsync(TryDeleteLogFolder, "the log folder can be deleted");
+        await UntilAsync(() => TryDelete(LogFolder), "the log folder can be deleted");
     }
 
-    private bool TryDeleteLogFolder()
+    private static bool TryDelete(string folder)
     {
         try
         {
-            if (Directory.Exists(LogFolder))
+            if (Directory.Exists(folder))
             {
-                Directory.Delete(LogFolder, recursive: true);
+                Directory.Delete(folder, recursive: true);
             }
 
             return true;

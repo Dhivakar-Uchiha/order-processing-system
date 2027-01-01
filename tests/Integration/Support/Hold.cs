@@ -9,8 +9,14 @@ namespace OrderProcessing.Tests.Integration.Support;
 /// </summary>
 public sealed class Hold : IAsyncDisposable
 {
-    /// <summary>Less than the lock_timeout of the application, which is 5 seconds.</summary>
+    /// <summary>
+    /// Counts from the first connection that waits. Less than the lock_timeout of the application, which is 5 seconds: after
+    /// that time connections give up, so too many could become the right number.
+    /// </summary>
     private static readonly TimeSpan LongestWait = TimeSpan.FromSeconds(4.5);
+
+    /// <summary>Only for a busy computer, and no expectation of a case: nobody waits yet, so nobody can give up.</summary>
+    private static readonly TimeSpan LongestWaitForTheFirst = TimeSpan.FromSeconds(15);
 
     private readonly TestDatabase _database;
     private readonly NpgsqlConnection _connection;
@@ -58,8 +64,9 @@ public sealed class Hold : IAsyncDisposable
     /// Waits until exactly this many connections of this database wait, directly or behind each other, for this hold.
     /// Gives their process IDs, the one that began to wait first at the start.
     /// </summary>
+    /// <param name="atMost">One limit for everything, if the operation has to do other long work before it waits.</param>
     public Task<IReadOnlyList<int>> WaitForAsync(int waiting, TimeSpan? atMost = null) =>
-        WaitUntilBlockedAsync(_database, ProcessId, waiting, atMost ?? LongestWait);
+        WaitUntilBlockedAsync(_database, ProcessId, waiting, atMost);
 
     public static async Task<IReadOnlyList<int>> WaitUntilBlockedAsync(
         TestDatabase database, int blocker, int waiting, TimeSpan? atMost = null)
@@ -75,7 +82,8 @@ public sealed class Hold : IAsyncDisposable
             )
             SELECT pid FROM behind ORDER BY query_start
             """;
-        var limit = atMost ?? LongestWait;
+        var limit = atMost ?? LongestWaitForTheFirst;
+        var oneHasWaited = false;
         var watch = Stopwatch.StartNew();
         List<int> found = [];
         while (watch.Elapsed < limit)
@@ -84,6 +92,12 @@ public sealed class Hold : IAsyncDisposable
             if (found.Count == waiting)
             {
                 return found;
+            }
+
+            if (atMost is null && !oneHasWaited && found.Count > 0)
+            {
+                oneHasWaited = true;
+                limit = watch.Elapsed + LongestWait;
             }
 
             await Task.Delay(15);

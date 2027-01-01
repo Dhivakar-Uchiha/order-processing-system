@@ -60,7 +60,7 @@ public sealed class ComposeProject : IAsyncDisposable
         var id = (await RunAsync("ps", "--all", "--quiet", service)).IsOk().Output.Trim();
         Assert.NotEmpty(id);
         var text = (await Command.RunAsync("docker", ["inspect", id])).IsOk().Output;
-        return JsonDocument.Parse(text).RootElement[0].Clone();
+        return JsonElement.Parse(text)[0];
     }
 
     /// <summary>The files of the log, read from the volume itself and not through the application.</summary>
@@ -72,7 +72,7 @@ public sealed class ComposeProject : IAsyncDisposable
         var complete = text[..(text.LastIndexOf('\n') + 1)];
         return (
             names.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
-            [.. complete.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => JsonDocument.Parse(line).RootElement.Clone())],
+            [.. complete.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => JsonElement.Parse(line))],
             text);
     }
 

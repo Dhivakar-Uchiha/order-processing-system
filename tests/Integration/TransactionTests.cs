@@ -15,18 +15,16 @@ public sealed class TransactionTests
         void DeadlockAt(string statement, int times)
         {
             attempts = 0;
-            faults.BeforeCommand = command =>
+            faults.BeforeCommand = async command =>
             {
                 if (command.CommandText.Contains(statement, StringComparison.Ordinal))
                 {
                     attempts++;
                     if (attempts <= times)
                     {
-                        throw Faults.Postgres("40P01");
+                        await Faults.DeadlockAsync(command);
                     }
                 }
-
-                return Task.CompletedTask;
             };
         }
 
@@ -61,6 +59,15 @@ public sealed class TransactionTests
         Assert.Equal(4, attempts);
         Assert.Equal(12.00m, await database.ScalarAsync<decimal>("SELECT price FROM products WHERE id = $1", scene.P1));
         Assert.Single(await database.AuditAsync("product_price_changed"));
+
+        // f) A batch of the job, after its audit entries were prepared. No entry of a failed attempt may be left.
+        await database.AddOrderAsync(scene.CustomerId, scene.P1);
+        DeadlockAt("INSERT INTO audit_entries", 3);
+        Assert.Equal(2, await scene.App.RunJobAsync());
+        Assert.Equal(4, attempts);
+        var moved = (await database.QueryAsync("SELECT id FROM orders WHERE status = 'PROCESSING'")).Select(row => (Guid)row["id"]!);
+        var entries = await database.AuditAsync("order_status_changed");
+        Assert.Equal(moved.Order(), entries.Select(entry => (Guid)entry["order_id"]!).Where(id => id != order.Id).Order());
     }
 
     [Fact(Timeout = Limit.Normal)]
@@ -128,6 +135,7 @@ public sealed class TransactionCommitTests
         // e) The time of the command ends during the commit. The result is just as unknown, so never try_again.
         AtNextCommit(() => throw Faults.CommandTimeout());
         (await scene.Customer.OrderAsync(null, line)).IsRefused(503, "database_not_available");
+        await scene.HasOrdersAsync(3, 3);
     }
 }
 

@@ -1,3 +1,6 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using OrderProcessing.Platform.Database;
 using OrderProcessing.Tests.Integration.Support;
 
 namespace OrderProcessing.Tests.Integration;
@@ -135,17 +138,20 @@ public sealed class JobScheduleTests : JobTestBase
     }
 
     [Theory(Timeout = Limit.Normal)]
-    [InlineData(7_200, true)]
-    [InlineData(7_200, false)]
-    [InlineData(100, false)]
-    public async Task TC_050_The_clock_is_set_back(int secondsBack, bool duringTheRun)
+    [InlineData(7_200, true, 0)]
+    [InlineData(7_200, false, 0)]
+    [InlineData(100, false, 0)]
+    [InlineData(100, false, 1_234_567)] // a real clock shows more digits than the stored start
+    public async Task TC_050_The_clock_is_set_back(int secondsBack, bool duringTheRun, int ticks)
     {
+        var start = TenOClock.AddTicks(ticks);
+        var stored = TenOClock.AddTicks(ticks - (ticks % TimeSpan.TicksPerMillisecond));
         var (database, customer, product) = await PreparedAsync();
         await using var _ = database;
         var order = await database.AddOrderAsync(customer, product, createdAt: At(9, 50));
         var back = TimeSpan.FromSeconds(-secondsBack);
         await using var hold = duringTheRun ? await Hold.OrderAsync(database, order) : null;
-        await using var app = await StartWithTimerAsync(database, TenOClock);
+        await using var app = await StartWithTimerAsync(database, start);
         var timer = new JobTimerDriver(app);
         if (hold is not null)
         {
@@ -162,16 +168,16 @@ public sealed class JobScheduleTests : JobTestBase
 
         Assert.Equal(1, Moved(Assert.Single(app.Log("job_finished"))));
         Assert.Equal("PROCESSING", await database.StatusOfAsync(order));
-        Assert.Equal(TenOClock, await database.LastJobStartAsync());
+        Assert.Equal(stored, await database.LastJobStartAsync());
 
         await timer.AdvanceSecondsAsync(299);
-        Assert.Equal(TenOClock, await database.LastJobStartAsync());
+        Assert.Equal(stored, await database.LastJobStartAsync());
         await timer.AdvanceSecondsAsync(1);
-        Assert.Equal(TenOClock.AddSeconds(300 - secondsBack), await database.LastJobStartAsync());
+        Assert.Equal(stored.AddSeconds(300 - secondsBack), await database.LastJobStartAsync());
         await timer.AdvanceSecondsAsync(299);
-        Assert.Equal(TenOClock.AddSeconds(300 - secondsBack), await database.LastJobStartAsync());
+        Assert.Equal(stored.AddSeconds(300 - secondsBack), await database.LastJobStartAsync());
         await timer.AdvanceSecondsAsync(1);
-        Assert.Equal(TenOClock.AddSeconds(600 - secondsBack), await database.LastJobStartAsync());
+        Assert.Equal(stored.AddSeconds(600 - secondsBack), await database.LastJobStartAsync());
 
         Assert.Equal(3, app.Log("job_started").Count);
         Assert.Empty(app.Log("job_skipped", "job_failed"));
@@ -285,6 +291,38 @@ public sealed class JobScheduleTests : JobTestBase
         Assert.Equal(At(10, 11), await database.LastJobStartAsync());
         Assert.Single(app.Log("job_failed"));
         Assert.Empty(app.Log("job_skipped"));
+    }
+
+    [Fact(Timeout = Limit.Normal)]
+    public async Task TC_053_e_The_first_look_at_the_stored_start_fails()
+    {
+        var (database, customerId, product) = await PreparedAsync();
+        await using var _ = database;
+        var order = await database.AddOrderAsync(customerId, product, createdAt: TenOClock);
+        var looks = 0;
+        // Registered here, because the timer looks before the test could reach the application.
+        var faults = new Faults
+        {
+            BeforeCommand = command => command.CommandText.Contains("FROM job_state", StringComparison.Ordinal) && Interlocked.Increment(ref looks) == 1
+                ? throw Faults.Postgres("57P01")
+                : Task.CompletedTask,
+        };
+        await using var app = await TestApp.StartAsync(database, options =>
+        {
+            options.WithJobTimer = true;
+            options.Services = services => services.ConfigureDbContext<AppDbContext>(db => db.AddInterceptors(faults));
+        });
+        var timer = new JobTimerDriver(app);
+        await TestApp.UntilAsync(() => app.Log("job_failed").Count == 1, "the first look has failed");
+        await timer.SettledAsync();
+        Assert.Equal("PENDING", await database.StatusOfAsync(order));
+
+        await timer.AdvanceSecondsAsync(59);
+        Assert.Empty(app.Log("job_started"));
+        await timer.AdvanceSecondsAsync(1);
+        Assert.Single(app.Log("job_finished"));
+        Assert.Equal("PROCESSING", await database.StatusOfAsync(order));
+        Assert.Equal(At(10, 1), await database.LastJobStartAsync());
     }
 
     [Fact(Timeout = Limit.Normal)]

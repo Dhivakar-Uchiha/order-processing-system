@@ -13,7 +13,7 @@ public sealed class Answer
     {
         Response = response;
         Text = text;
-        Json = JsonDocument.Parse(text).RootElement.Clone();
+        Json = JsonElement.Parse(text);
     }
 
     public HttpResponseMessage Response { get; }

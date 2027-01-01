@@ -43,6 +43,9 @@ public sealed class ProductTests
         await using var database = await TestDatabase.CreateAsync();
         await using var app = await TestApp.StartAsync(database);
 
+        // Without the index, because it ends with the ID, and the order would be right by luck.
+        await database.ExecuteAsync("DROP INDEX ix_products_name_id");
+
         // The 20th and the 21st have the same name. The one with the higher ID is written first.
         var lower = new Guid("00000000-0000-7000-8000-000000000001");
         var higher = new Guid("00000000-0000-7000-8000-000000000002");

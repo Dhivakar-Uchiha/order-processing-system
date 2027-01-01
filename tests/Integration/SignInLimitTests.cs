@@ -23,7 +23,7 @@ public sealed class SignInLimitTests
 
         Assert.Equal(ofKnown, await AttemptsAsync("nobody.here"));
 
-        // 5 wrong passwords from two sources, then the right one a second later.
+        // 5 wrong passwords from two sources, then the right one half a second and a second later. The wait is rounded up.
         async Task<List<string>> AttemptsAsync(string userName)
         {
             var texts = new List<string>();
@@ -32,7 +32,9 @@ public sealed class SignInLimitTests
                 texts.Add(TokenTools.WithoutReference((await TryAsync(app, userName, Wrong, source)).IsRefused(401, "sign_in_failed")));
             }
 
-            app.Clock.AdvanceSeconds(1);
+            app.Clock.AdvanceSeconds(0.5);
+            IsLimited(await TryAsync(app, userName, TestData.Password, SourceA), 30);
+            app.Clock.AdvanceSeconds(0.5);
             var refused = await TryAsync(app, userName, TestData.Password, SourceA);
             IsLimited(refused, 29);
             texts.Add(TokenTools.WithoutReference(refused));

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using OrderProcessing.Tests.Integration.Support;
 
 namespace OrderProcessing.Tests.Integration;
@@ -54,16 +55,10 @@ public sealed class RequestLimitTests
                 break;
 
             case "200 requests":
-                var refused = 0;
-                await InGroupsAsync(200, async _ =>
-                {
-                    if ((await first.GetAsync("/api/orders")).Status == 429)
-                    {
-                        Interlocked.Increment(ref refused);
-                    }
-                });
+                var statuses = new ConcurrentBag<int>();
+                await InGroupsAsync(200, async _ => statuses.Add((await first.GetAsync("/api/orders")).Status));
 
-                Assert.Equal(80, refused);
+                Assert.Equal((120, 80), (statuses.Count(status => status == 200), statuses.Count(status => status == 429)));
                 await HasLimitEntriesAsync(1);
                 break;
         }
@@ -151,11 +146,15 @@ public sealed class RequestLimitTests
                     await hold.WaitForAsync(2);
                     IsLimited(await open.GetAsync("/api/orders"), 1);
                     Assert.Empty(await database.AuditAsync("request_limit_reached"));
+                    app.Clock.AdvanceSeconds(5);
                 }
 
                 (await first).IsOk();
                 (await second).IsOk();
                 Assert.Empty(await database.AuditAsync("request_limit_reached"));
+
+                // The minute began when the first one came in, and not when it was confirmed 5 seconds later.
+                IsLimited(await open.GetAsync("/api/orders"), 55);
                 break;
         }
 

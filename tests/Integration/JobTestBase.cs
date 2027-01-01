@@ -65,6 +65,18 @@ public abstract class JobTestBase
 
     protected static int Moved(JsonElement entry) => entry.GetProperty("movedOrders").GetInt32();
 
+    /// <summary>The next batch of the job takes this long by the clock of the test.</summary>
+    protected static void NextBatchTakes(TestApp app, int milliseconds) => app.Faults.BeforeCommand = command =>
+    {
+        if (command.CommandText.Contains("UPDATE orders", StringComparison.Ordinal))
+        {
+            app.Faults.BeforeCommand = null;
+            app.Clock.Advance(TimeSpan.FromMilliseconds(milliseconds));
+        }
+
+        return Task.CompletedTask;
+    };
+
     protected static double DurationMs(JsonElement entry) => entry.GetProperty("durationMs").GetDouble();
 
     protected static string? Reference(JsonElement entry) => entry.GetProperty("referenceNumber").GetString();

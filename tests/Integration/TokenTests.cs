@@ -14,6 +14,7 @@ public sealed class TokenTests
         var product = await database.AddProductAsync();
         var (customer, customerId) = await app.CustomerAsync();
         var (admin, _) = await app.AdminAsync();
+        var otherId = await database.AddAccountAsync("other.user");
         var pending = await database.AddOrderAsync(customerId, product);
         var processing = await database.AddOrderAsync(customerId, product, "PROCESSING");
 
@@ -48,6 +49,7 @@ public sealed class TokenTests
             ("end 1 hour ago", token => TokenTools.Changed(token, key, payload => payload["exp"] = anHourAgo)),
             ("unknown session number", token => TokenTools.Changed(token, key,
                 payload => payload["sid"] = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32)))),
+            ("open session of another account", token => TokenTools.Changed(token, key, payload => payload["sub"] = $"{otherId}")),
         ];
 
         // The way in which the forged tokens are made is right: without a change the result is accepted.

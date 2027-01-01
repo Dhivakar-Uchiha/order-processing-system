@@ -132,6 +132,7 @@ public sealed class JobRunTests : JobTestBase
         await database.AddManyOrdersAsync(customerId, product, 2_500, TenOClock);
         await database.RefuseAuditAsync($"NEW.order_id = '{await PendingOrderNumberAsync(database, 2_500)}'");
 
+        NextBatchTakes(first, 1_250);
         Assert.Equal(2_000, await first.RunJobAsync());
 
         // Before any other request: a connection that went back to the pool would still hold the lock.
@@ -139,7 +140,7 @@ public sealed class JobRunTests : JobTestBase
         await AssertStatusesAsync(database, pending: 500, processing: 2_000);
         var failed = Assert.Single(first.Log("job_failed"));
         Assert.Equal("unexpected_failure", Reason(failed));
-        Assert.True(DurationMs(failed) >= 0);
+        Assert.Equal(1_250, DurationMs(failed));
         Assert.Equal(2_000, Moved(failed));
         Assert.Empty(first.Log("job_finished"));
         (await customer.GetAsync("/api/orders")).IsOk();
@@ -163,8 +164,10 @@ public sealed class JobRunTests : JobTestBase
             await database.AddOrderAsync(customer, product);
         }
 
+        NextBatchTakes(app, 1_250);
         await app.RunJobAsync();
         app.Clock.AdvanceSeconds(300);
+        NextBatchTakes(app, 340);
         await app.RunJobAsync();
 
         var entries = app.Log("job_started", "job_finished", "job_skipped", "job_failed");
@@ -173,7 +176,7 @@ public sealed class JobRunTests : JobTestBase
         Assert.Equal(Reference(entries[2]), Reference(entries[3]));
         Assert.NotEqual(Reference(entries[0]), Reference(entries[2]));
         Assert.Equal((3, 0), (Moved(entries[1]), Moved(entries[3])));
-        Assert.True(DurationMs(entries[1]) >= 0 && DurationMs(entries[3]) >= 0);
+        Assert.Equal((1_250, 340), (DurationMs(entries[1]), DurationMs(entries[3])));
 
         var audit = await database.AuditAsync();
         Assert.Equal(3, audit.Count);

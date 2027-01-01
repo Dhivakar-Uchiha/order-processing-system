@@ -21,6 +21,7 @@ public sealed partial class ContainerTests
         Assert.Equal("app", app.GetProperty("Config").GetProperty("User").GetString());
         Assert.Equal(0, app.GetProperty("RestartCount").GetInt32());
         Assert.NotEqual("root", await UserOfProcessAsync(app));
+        await CheckFileSystemAsync(app);
 
         (await compose.Visitor.SignUpAsync("sample.user")).IsCreated();
         var customer = await compose.Visitor.SignInAsync("sample.user");
@@ -111,6 +112,25 @@ public sealed partial class ContainerTests
         Assert.DoesNotContain(RefusedName, log, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain(Hash, log, StringComparison.Ordinal);
         Assert.DoesNotContain("argon2", log, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static async Task CheckFileSystemAsync(JsonElement app)
+    {
+        var host = app.GetProperty("HostConfig");
+        Assert.True(host.GetProperty("ReadonlyRootfs").GetBoolean());
+        Assert.Equal("ALL", Assert.Single(host.GetProperty("CapDrop").EnumerateArray()).GetString());
+        Assert.Contains("no-new-privileges:true", host.GetProperty("SecurityOpt").EnumerateArray().Select(option => option.GetString()));
+
+        // The image has no shell, so the program itself tries to write: once more, without a database, with its log in a folder
+        // where every account may write if the file system allows it.
+        var second = await Command.RunAsync(
+            "docker",
+            [
+                "exec", "--env", "LogFolder=/tmp/log", "--env", "ConnectionStrings__Database=Host=127.0.0.1;Port=1;Database=invented;Username=invented",
+                app.GetProperty("Id").GetString()!, "dotnet", "OrderProcessing.dll",
+            ]);
+        Assert.Equal(1, second.ExitCode);
+        Assert.Contains("The system log cannot be written", second.All, StringComparison.Ordinal);
     }
 
     private static async Task CheckPortsAsync(ComposeProject compose)

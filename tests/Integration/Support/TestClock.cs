@@ -80,14 +80,7 @@ public sealed class TestClock : TimeProvider
             return _inner.CreateTimer(callback, state, dueTime, period);
         }
 
-        DateTimeOffset due;
-        lock (_lock)
-        {
-            due = _inner.GetUtcNow() + dueTime;
-            _dueTimes.Add(due);
-        }
-
-        var timer = new OneShot(this, due);
+        var timer = new OneShot(this, _inner.GetUtcNow() + dueTime);
         timer.Inner = _inner.CreateTimer(
             inner =>
             {
@@ -96,22 +89,40 @@ public sealed class TestClock : TimeProvider
                 callback(inner);
             },
             state, dueTime, period);
+        // Only now, because the test moves the clock as soon as it sees the due time.
+        timer.Remember();
         Interlocked.Increment(ref _created);
         return timer;
     }
 
     private sealed class OneShot(TestClock clock, DateTimeOffset due) : ITimer
     {
-        private int _forgotten;
+        private bool _isRemembered;
+        private bool _isOver;
 
         public ITimer? Inner { get; set; }
 
+        public void Remember()
+        {
+            lock (clock._lock)
+            {
+                // A timer that is due at once has already fired.
+                if (!_isOver)
+                {
+                    _isRemembered = true;
+                    clock._dueTimes.Add(due);
+                }
+            }
+        }
+
         public void Forget()
         {
-            if (Interlocked.Exchange(ref _forgotten, 1) == 0)
+            lock (clock._lock)
             {
-                lock (clock._lock)
+                _isOver = true;
+                if (_isRemembered)
                 {
+                    _isRemembered = false;
                     clock._dueTimes.Remove(due);
                 }
             }

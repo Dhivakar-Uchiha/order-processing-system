@@ -89,11 +89,19 @@ public sealed partial class ProgramProcess : IAsyncDisposable
         return program;
     }
 
-    /// <summary>Waits until the port is open.</summary>
+    /// <summary>Waits until the port is open. If that does not happen in time, the program is ended, because nobody else can do it.</summary>
     public async Task<ProgramProcess> RunningAsync()
     {
-        Http.BaseAddress = await _address.Task.WaitAsync(TimeSpan.FromSeconds(30));
-        return this;
+        try
+        {
+            Http.BaseAddress = await _address.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            return this;
+        }
+        catch
+        {
+            await DisposeAsync();
+            throw;
+        }
     }
 
     /// <summary>Waits until the program has ended by itself, and gives its exit code.</summary>

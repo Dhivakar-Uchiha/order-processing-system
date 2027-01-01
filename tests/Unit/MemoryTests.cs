@@ -43,8 +43,29 @@ public sealed class MemoryTests
             Assert.NotNull(limiter.TryBegin($"name.{n}", "192.0.2.1"));
         }
 
-        var names = (ICollection)typeof(SignInLimiter).GetField("_names", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(limiter)!;
-        Assert.Equal(20, names.Count);
+        Assert.Equal(20, CountOf(limiter, "_names"));
+    }
+
+    [Fact]
+    public void Names_and_sources_are_removed_15_minutes_after_their_last_attempt()
+    {
+        var clock = new FakeTimeProvider();
+        using var limiter = new SignInLimiter(clock, Settings);
+        Assert.Null(limiter.TryBegin("sample.user", "192.0.2.1"));
+        limiter.End("sample.user", "192.0.2.1", SignInOutcome.Failure);
+        Assert.Null(limiter.TrySignUp("192.0.2.1"));
+        Assert.Null(limiter.TryBegin("still.checked", "192.0.2.2"));
+
+        // The timer of the limiter cleans up once a minute.
+        clock.Advance(TimeSpan.FromMinutes(14));
+        Assert.Equal((2, 2, 1), (CountOf(limiter, "_names"), CountOf(limiter, "_sources"), CountOf(limiter, "_signUps")));
+        clock.Advance(TimeSpan.FromMinutes(1));
+        Assert.Equal((1, 1, 0), (CountOf(limiter, "_names"), CountOf(limiter, "_sources"), CountOf(limiter, "_signUps")));
+
+        // A check that is still running needs its entries, however long it takes.
+        limiter.End("still.checked", "192.0.2.2", SignInOutcome.Failure);
+        clock.Advance(TimeSpan.FromMinutes(15));
+        Assert.Equal((0, 0), (CountOf(limiter, "_names"), CountOf(limiter, "_sources")));
     }
 
     [Fact]
@@ -64,4 +85,7 @@ public sealed class MemoryTests
         clock.Advance(TimeSpan.FromSeconds(1));
         Assert.Null(limiter.TryBegin("another.name", "192.0.2.1"));
     }
+
+    private static int CountOf(SignInLimiter limiter, string field) =>
+        ((ICollection)typeof(SignInLimiter).GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(limiter)!).Count;
 }

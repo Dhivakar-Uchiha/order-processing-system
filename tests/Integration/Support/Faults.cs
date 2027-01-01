@@ -18,6 +18,15 @@ public sealed class Faults : DbCommandInterceptor, IDbTransactionInterceptor, ID
     public static PostgresException Postgres(string sqlState, string message = "invented by a test") =>
         new(message, "ERROR", "ERROR", sqlState);
 
+    /// <summary>PostgreSQL itself reports a deadlock on this connection, so the transaction is really broken, as after a true one.</summary>
+    public static async Task DeadlockAsync(DbCommand command)
+    {
+        await using var failing = command.Connection!.CreateCommand();
+        failing.Transaction = command.Transaction;
+        failing.CommandText = "DO $$ BEGIN RAISE EXCEPTION 'invented by a test' USING ERRCODE = '40P01'; END $$";
+        await failing.ExecuteNonQueryAsync();
+    }
+
     /// <summary>What Npgsql gives after the time of a command is over.</summary>
     public static NpgsqlException CommandTimeout() =>
         new("Exception while reading from stream", new TimeoutException("Timeout during reading attempt"));
@@ -31,6 +40,13 @@ public sealed class Faults : DbCommandInterceptor, IDbTransactionInterceptor, ID
 
     public override async ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
         DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+    {
+        await RunAsync(BeforeCommand, command);
+        return result;
+    }
+
+    public override async ValueTask<InterceptionResult<object>> ScalarExecutingAsync(
+        DbCommand command, CommandEventData eventData, InterceptionResult<object> result, CancellationToken cancellationToken = default)
     {
         await RunAsync(BeforeCommand, command);
         return result;
